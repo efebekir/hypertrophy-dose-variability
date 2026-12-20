@@ -1,14 +1,4 @@
-"""Revision 3: Secondary meta-analysis of variation (lnVR / lnCVR) on muscle hypertrophy.
-
-Revisions from v2:
-  - Rescales shared-reference covariances consistently under unilateral r_limb > 0; strict design label check
-  - Computes empirical r_emp strictly after completeness filter; adds cov_ref_lnVR_pre / cov_ref_lnCVR_pre
-  - Computes implied excess SD_IR strictly on the Delta-lnVR scale (overall + by imaging dimensionality)
-  - Fits contrast-level dose-standardized regressions through the origin (Delta-dose = 0 -> 0)
-  - Fixes H1 (cross_18 strictly vs <=15) and H2 (direct 0-1 vs 2-5 RIR pairs, not dropped by reference rule)
-  - Adds n >= 8 and 1D-thickness vs 2D-CSA/3D-volume sensitivity checks on both Delta-lnVR and Delta-lnCVR
-  - Uses explicit cluster-FE dummy matrix in arm_mean_variance_regression for valid CR2 + Satterthwaite df
-"""
+"""Secondary meta-analysis of variation (lnVR / lnCVR) on muscle hypertrophy across two open datasets."""
 
 from __future__ import annotations
 
@@ -660,9 +650,12 @@ def main() -> None:
 
     # Through-the-origin dose-standardized regressions (Delta-dose = 0 -> 0)
     Xp_o = (p_c["abs_delta_dose"].to_numpy() / 10.0)[:, None]
+    Xp_log = np.log(p_c["dose_high"].to_numpy() / p_c["dose_low"].to_numpy())[:, None]
     Xr_o = (r_c["abs_delta_dose"].to_numpy() / 3.0)[:, None]
     summary["dose_origin_regression"]["pelland_d_lnVR_per_10sets"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_o, param_index=0)
     summary["dose_origin_regression"]["pelland_d_lnCVR_per_10sets"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_o, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnVR_per_log_ratio"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_log, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnCVR_per_log_ratio"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_log, param_index=0)
     summary["dose_origin_regression"]["robinson_d_lnVR_per_3rir"] = fit_c(r_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xr_o, param_index=0)
     summary["dose_origin_regression"]["robinson_d_lnCVR_per_3rir"] = fit_c(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xr_o, param_index=0)
 
@@ -767,7 +760,21 @@ def main() -> None:
         "robinson_d_lnCVR": run_loso(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR"),
     }
 
-    # Included studies table (verifying 0 overlap)
+    # Programmatic study overlap join on normalized surname + 4-digit year
+    import re
+    def norm_key(lbl: str) -> tuple[str, str]:
+        s = re.sub(r"[^a-z0-9\s]", " ", str(lbl).lower())
+        toks = s.split()
+        yr = next((t for t in reversed(toks) if len(t) == 4 and t.isdigit()), "")
+        surname = toks[0] if toks else ""
+        return (surname, yr)
+
+    p_keys = {norm_key(x) for x in p_c["study_label"].unique()}
+    r_keys = {norm_key(x) for x in r_c["study_label"].unique()}
+    overlap = sorted(p_keys & r_keys)
+    assert len(overlap) == 0, f"Unexpected study overlap: {overlap}"
+    summary["meta"]["study_overlap_count"] = len(overlap)
+
     inc = pd.concat([
         p_c[["study_id", "study_label"]].drop_duplicates().assign(dataset="pelland_volume"),
         r_c[["study_id", "study_label"]].drop_duplicates().assign(dataset="robinson_rir"),

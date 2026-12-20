@@ -1,4 +1,4 @@
-"""Revision 3: Additional checks (fixed cov_ref_lnCVR_pre, Egger intercept + largest-n fit, rescaled r_limb)."""
+"""Additional sensitivity, baseline-balance, Egger, large-trial, and study-averaged HKSJ checks."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from scipy import optimize, stats
 from run_analysis import build_common_ref_contrasts, fit_c, load_pelland, load_robinson
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_JSON = ROOT / "results/reviewer_checks.json"
+OUT_JSON = ROOT / "results/additional_checks.json"
 
 
 def study_averaged_hksj(df_c: pd.DataFrame, y_col: str, v_col: str) -> dict[str, Any]:
@@ -60,17 +60,16 @@ def main() -> None:
     out: dict[str, Any] = {
         "baseline_balance": {},
         "egger_uncoupled": {},
+        "large_trial_subsets": {},
         "rho_sensitivity": {"pelland": {}, "robinson": {}},
         "unilateral_r_limb_sensitivity": {"pelland": {}, "robinson": {}},
         "study_averaged_hksj": {},
     }
 
-    # 1. Baseline balance with CORRECT cov_ref_lnVR_pre / cov_ref_lnCVR_pre
     for ds, df_c in [("pelland", p_c), ("robinson", r_c)]:
         out["baseline_balance"][f"{ds}_lnVR_pre"] = fit_c(df_c, "lnVR_pre", "v_lnVR_pre", "cov_ref_lnVR_pre")
         out["baseline_balance"][f"{ds}_lnCVR_pre"] = fit_c(df_c, "lnCVR_pre", "v_lnCVR_pre", "cov_ref_lnCVR_pre")
 
-    # 2. Uncoupled Egger (report intercept, slope, AND fitted value at largest observed n)
     for ds, df_c in [("pelland", p_c), ("robinson", r_c)]:
         prec_n = np.sqrt(1.0 / df_c["n_high"].to_numpy(dtype=float) + 1.0 / df_c["n_low"].to_numpy(dtype=float))
         X_e = np.column_stack([np.ones(len(df_c)), prec_n])
@@ -78,25 +77,27 @@ def main() -> None:
         slp = fit_c(df_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=X_e, param_index=1)
         min_prec = float(np.min(prec_n))
         out["egger_uncoupled"][ds] = {
-            "intercept": icpt,
-            "slope": slp,
-            "min_prec_largest_n": min_prec,
+            "intercept": icpt, "slope": slp, "min_prec_largest_n": min_prec,
             "fitted_at_largest_n": float(icpt["est"] + slp["est"] * min_prec),
         }
 
-    # 3. Working correlation rho sensitivity
+    # Direct large-trial subsets (both arms n >= 12 and n >= 14)
+    for ds, df_c in [("pelland", p_c), ("robinson", r_c)]:
+        for thresh in [12, 14]:
+            sub = df_c[(df_c["n_high"] >= thresh) & (df_c["n_low"] >= thresh)]
+            out["large_trial_subsets"][f"{ds}_n_ge_{thresh}_d_lnVR"] = fit_c(sub, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR")
+            out["large_trial_subsets"][f"{ds}_n_ge_{thresh}_d_lnCVR"] = fit_c(sub, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
+
     for rho in [0.0, 0.2, 0.4, 0.6, 0.8, 0.9]:
         out["rho_sensitivity"]["pelland"][f"{rho:.1f}"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", rho=rho)
         out["rho_sensitivity"]["robinson"][f"{rho:.1f}"] = fit_c(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", rho=rho)
 
-    # 4. Unilateral cross-limb change-score correlation r_limb sensitivity (properly rescaled cov_ref!)
     for rl in [0.0, 0.25, 0.50, 0.70]:
         p_rl, _ = build_common_ref_contrasts(p_act, "sets.week.fractional", True, "design", r_limb=rl)
         r_rl, _ = build_common_ref_contrasts(r_act, "avg.rir", False, "within.between.design", r_limb=rl)
         out["unilateral_r_limb_sensitivity"]["pelland"][f"{rl:.2f}"] = fit_c(p_rl, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
         out["unilateral_r_limb_sensitivity"]["robinson"][f"{rl:.2f}"] = fit_c(r_rl, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
 
-    # 5. Study-averaged HKSJ (both d_lnVR and d_lnCVR)
     out["study_averaged_hksj"]["pelland_d_lnCVR"] = study_averaged_hksj(p_c, "d_lnCVR", "v_d_lnCVR")
     out["study_averaged_hksj"]["pelland_d_lnVR"] = study_averaged_hksj(p_c, "d_lnVR", "v_d_lnVR")
     out["study_averaged_hksj"]["robinson_d_lnCVR"] = study_averaged_hksj(r_c, "d_lnCVR", "v_d_lnCVR")
@@ -105,13 +106,11 @@ def main() -> None:
     with open(OUT_JSON, "w") as f:
         json.dump(out, f, indent=2)
 
-    print("=== REVIEWER CHECKS V3 COMPLETE ===")
-    for ds in ["pelland", "robinson"]:
-        e = out["egger_uncoupled"][ds]
-        print(f"  Egger {ds:8s}: intercept={e['intercept']['est']:+.3f} (p={e['intercept']['p_value']:.4f}), slope={e['slope']['est']:+.3f} (df={e['slope']['df_satt']:.1f}, p={e['slope']['p_value']:.4f}), fit_largest_n={e['fitted_at_largest_n']:+.3f}")
-    for ds in ["pelland", "robinson"]:
-        vals = [f"r_l={k}: {v['est']:+.4f} [{v['ci_low']:+.4f},{v['ci_high']:+.4f}]" for k, v in out["unilateral_r_limb_sensitivity"][ds].items()]
-        print(f"  r_limb {ds:8s}: " + " | ".join(vals))
+    print("=== ADDITIONAL CHECKS COMPLETE ===")
+    for k, r in out["large_trial_subsets"].items():
+        print(f"  {k:28s}: {r['est']:+.4f} [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] (df={r['df_satt']:.1f}, p={r['p_value']:.4f}, J={r['J']}, k={r['k']})")
+    for k, r in out["study_averaged_hksj"].items():
+        print(f"  HKSJ {k:20s}: {r['est']:+.4f} [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] (df={r['df']}, p={r['p_value']:.4f})")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Revision 3: Automated mathematical verification + independent R (metafor + clubSandwich) cross-check."""
+"""Automated mathematical verification and independent R (metafor + clubSandwich) cross-check suite."""
 
 from __future__ import annotations
 
@@ -106,6 +106,7 @@ def test_python_vs_r_crosscheck() -> None:
             assert abs(p_res["est"] - r_res["est"]) < 1e-4, f"FE est mismatch {km} {pk}"
             assert abs(p_res["se"] - r_res["se"]) < 0.04, f"FE se mismatch {km} {pk}"
 
+    assert py["meta"]["study_overlap_count"] == 0, "Expected 0 study overlap"
     print(
         f"[PASS] test_python_vs_r_crosscheck (10 REML+CR2 models + 4 FE-CR2 params match metafor+clubSandwich! "
         f"max |Δest|={max_est_diff:.2e}, |Δse|={max_se_diff:.2e}, |Δdf|={max_df_diff:.3f})"

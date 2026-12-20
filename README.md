@@ -4,13 +4,12 @@ Reproducible statistical re-analysis and meta-research on open resistance-traini
 
 ## Workspace Layout
 - [`docs/project_notes.md`](docs/project_notes.md) — Lean project notes, dataset audit summary, and current status.
-- [`docs/protocol.md`](docs/protocol.md) — Pre-specified analysis protocol (`lnVR`/`lnCVR` dose-dependent variability).
-- [`docs/results_summary.md`](docs/results_summary.md) — Lean results summary and hypothesis scorecard (H1–H4).
+- [`docs/protocol.md`](docs/protocol.md) — Initial analysis plan (`lnVR`/`lnCVR` dose-dependent variability).
 - [`docs/manuscript_draft.md`](docs/manuscript_draft.md) / [`docs/manuscript_draft.pdf`](docs/manuscript_draft.pdf) — SportRxiv-ready short manuscript and typeset PDF.
 - [`scripts/build_pdf.py`](scripts/build_pdf.py) — Converts `docs/manuscript_draft.md` into a typeset PDF via headless Chrome.
 - [`LICENSE`](LICENSE) — MIT (code) and CC-BY 4.0 (text and figures).
 - [`scripts/run_analysis.py`](scripts/run_analysis.py) — Reproducible CHE/REML + CRVE meta-analysis pipeline (`results/summary.json`, `results/tables/`).
-- [`scripts/reviewer_checks.py`](scripts/reviewer_checks.py) — Additional sensitivity and baseline-balance checks (`results/reviewer_checks.json`).
+- [`scripts/additional_checks.py`](scripts/additional_checks.py) — Additional sensitivity, baseline-balance, Egger, and large-trial checks (`results/additional_checks.json`).
 - [`scripts/crosscheck_r.R`](scripts/crosscheck_r.R) — Independent R cross-check (`metafor::rma.mv` + `clubSandwich::coef_test(vcov="CR2")`).
 - [`scripts/verify_stats.py`](scripts/verify_stats.py) — Automated mathematical & Python-vs-R cross-check test suite.
 - [`scripts/make_figures.py`](scripts/make_figures.py) — Generates 4 publication-grade figures in `results/figures/`.

@@ -44,10 +44,7 @@ def make_fig1(summary: dict) -> None:
 
     y_pos = np.arange(len(metrics))[::-1]
     for ax, (ds, title, color) in zip(axes, panels):
-        ax.axvspan(-eq, eq, color="#e6f2e6", alpha=0.8, label="±10% reference band (|ΔlnCVR| ≤ 0.095)")
         ax.axvline(0.0, color="black", linestyle="--", linewidth=1.0)
-        ax.axvline(-eq, color="#2e7d32", linestyle=":", linewidth=0.9)
-        ax.axvline(eq, color="#2e7d32", linestyle=":", linewidth=0.9)
 
         for y, (m_key, _) in zip(y_pos, metrics):
             r = summary["primary"][ds][m_key]
@@ -74,10 +71,8 @@ def make_fig1(summary: dict) -> None:
 
     axes[0].set_yticks(y_pos)
     axes[0].set_yticklabels([lbl for _, lbl in metrics])
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.52, 0.96), frameon=False, fontsize=9)
-    fig.suptitle("Primary Within-Study High-Dose vs. Low-Dose Variability Contrasts", fontsize=12.5, fontweight="bold", y=1.02)
-    plt.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.suptitle("Primary Within-Study High-Dose vs. Low-Dose Variability Contrasts", fontsize=12.5, fontweight="bold", y=1.01)
+    plt.tight_layout()
     fig.savefig(FIGURES_DIR / "fig1_primary_contrasts.png", bbox_inches="tight")
     plt.close(fig)
 
@@ -118,7 +113,6 @@ def make_fig2(summary: dict) -> None:
     ax1.grid(alpha=0.2)
 
     # Bottom: Variability shift (lnCVR_paired)
-    ax2.axhspan(-eq, eq, color="#e6f2e6", alpha=0.55)
     ax2.axhline(0, color="black", linestyle="--", linewidth=1)
     for status, color, marker in [("trained", "#1565c0", "o"), ("untrained", "#78909c", "^")]:
         sub = arms[arms["train.status"].str.lower() == status]
@@ -182,7 +176,6 @@ def make_fig3(summary: dict) -> None:
     ax1.legend(loc="upper right", frameon=True, fontsize=8.5)
     ax1.grid(alpha=0.2)
 
-    ax2.axhspan(-eq, eq, color="#e6f2e6", alpha=0.55)
     ax2.axhline(0, color="black", linestyle="--", linewidth=1)
     for status, color, marker in [("trained", "#d95f02", "o"), ("untrained", "#78909c", "^")]:
         sub = arms[arms["train.status"].str.lower() == status]
@@ -223,10 +216,7 @@ def make_fig4(summary: dict) -> None:
         specs = summary["sensitivity_d_lnCVR"][ds]
         specs_vr = summary["sensitivity_d_lnVR"][ds]
         y_pos = np.arange(len(specs))[::-1]
-        ax.axvspan(-eq, eq, color="#e6f2e6", alpha=0.8)
         ax.axvline(0.0, color="black", linestyle="--", linewidth=1)
-        ax.axvline(-eq, color="#2e7d32", linestyle=":", linewidth=0.9)
-        ax.axvline(eq, color="#2e7d32", linestyle=":", linewidth=0.9)
 
         for y, row in zip(y_pos, specs):
             if not np.isfinite(row["est"]):
@@ -251,7 +241,7 @@ def make_fig4(summary: dict) -> None:
         ax.set_xlim(-0.30, 0.42)
         ax.grid(axis="x", alpha=0.2)
 
-    fig.suptitle("Mini-Multiverse Sensitivity Analysis Across Pre-Specified Analytical Choices", fontsize=12.5, fontweight="bold", y=1.01)
+    fig.suptitle("Sensitivity Analysis of Baseline-Adjusted ΔlnCVR Across Analytical Specifications", fontsize=12.5, fontweight="bold", y=1.01)
     plt.tight_layout()
     fig.savefig(FIGURES_DIR / "fig4_sensitivity_multiverse.png", bbox_inches="tight")
     plt.close(fig)
