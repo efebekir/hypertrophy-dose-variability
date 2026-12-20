@@ -1,6 +1,6 @@
 # Initial Analysis Plan: Does Resistance Training Dose Widen Inter-Individual Hypertrophy Variability?
 
-**Status:** Initial local analysis plan drafted prior to v1 computation (2026-12-20) and subsequently revised after methodological review; all revisions are logged in Section 2.4 of [`docs/manuscript_draft.md`](manuscript_draft.md).
+**Status:** Initial local analysis plan drafted prior to v1 computation (2026-12-20) and subsequently revised after methodological review; all revisions are logged in Section 2.4 of [`docs/manuscript.md`](manuscript.md).
 
 ---
 

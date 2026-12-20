@@ -151,7 +151,7 @@ Per-study inspection (Figure 5B), however, revealed strong laboratory clustering
 | Study-averaged HKSJ ΔlnCVR | −0.008 [−0.082, +0.067] (*df*=19, *p*=0.834) | +0.027 [−0.071, +0.124] (*df*=25, *p*=0.579) |
 | Uncoupled Egger (intercept; slope) | −0.097; +0.223 (*df*=6.0, *p*=0.609) | +0.692; −1.626 (*df*=5.3, *p*=0.031) |
 
-![Figure 4](../results/figures/fig4_sensitivity_multiverse.png)
+![Figure 4](../results/figures/fig4_sensitivity_analysis.png)
 *Figure 4. Sensitivity analysis of baseline-adjusted ΔlnVR (open squares) and ΔlnCVR (filled circles) across design, sample-size, imaging-dimensionality, exposure, and pre–post correlation choices.*
 
 ![Figure 5](../results/figures/fig5_study_forest.png)

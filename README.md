@@ -5,8 +5,8 @@ Reproducible statistical re-analysis and meta-research on open resistance-traini
 ## Workspace Layout
 - [`docs/project_notes.md`](docs/project_notes.md) — Lean project notes, dataset audit summary, and current status.
 - [`docs/protocol.md`](docs/protocol.md) — Initial analysis plan (`lnVR`/`lnCVR` dose-dependent variability).
-- [`docs/manuscript_draft.md`](docs/manuscript_draft.md) / [`docs/manuscript_draft.pdf`](docs/manuscript_draft.pdf) — SportRxiv-ready short manuscript and typeset PDF.
-- [`scripts/build_pdf.py`](scripts/build_pdf.py) — Converts `docs/manuscript_draft.md` into a typeset PDF via headless Chrome.
+- [`docs/manuscript.md`](docs/manuscript.md) / [`docs/manuscript.pdf`](docs/manuscript.pdf) — SportRxiv-ready short manuscript and typeset PDF.
+- [`scripts/build_pdf.py`](scripts/build_pdf.py) — Converts `docs/manuscript.md` into a typeset PDF via headless Chrome.
 - [`LICENSE`](LICENSE) — MIT (code) and CC-BY 4.0 (text and figures).
 - [`scripts/run_analysis.py`](scripts/run_analysis.py) — Reproducible CHE/REML + CRVE meta-analysis pipeline (`results/summary.json`, `results/tables/`).
 - [`scripts/additional_checks.py`](scripts/additional_checks.py) — Additional sensitivity, baseline-balance, Egger, sample-size sweep, and lab-clustering checks (`results/additional_checks.json`).

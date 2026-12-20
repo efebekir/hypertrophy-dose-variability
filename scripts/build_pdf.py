@@ -1,4 +1,4 @@
-"""Convert docs/manuscript_draft.md into a clean academic HTML and typeset PDF via headless Chrome."""
+"""Convert docs/manuscript.md into a clean academic HTML and typeset PDF via headless Chrome."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MD_PATH = ROOT / "docs/manuscript_draft.md"
+MD_PATH = ROOT / "docs/manuscript.md"
 HTML_PATH = ROOT / "docs/.manuscript_build.html"
-PDF_PATH = ROOT / "docs/manuscript_draft.pdf"
+PDF_PATH = ROOT / "docs/manuscript.pdf"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 CSS = """

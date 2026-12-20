@@ -245,7 +245,7 @@ def make_fig4(summary: dict) -> None:
 
     fig.suptitle("Sensitivity Analysis of Baseline-Adjusted ΔlnVR and ΔlnCVR Across Specifications", fontsize=12.5, fontweight="bold", y=1.01)
     plt.tight_layout()
-    fig.savefig(FIGURES_DIR / "fig4_sensitivity_multiverse.png", bbox_inches="tight")
+    fig.savefig(FIGURES_DIR / "fig4_sensitivity_analysis.png", bbox_inches="tight")
     plt.close(fig)
 
 
