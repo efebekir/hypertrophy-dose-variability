@@ -4,7 +4,7 @@ Reproducible statistical re-analysis and meta-research on open resistance-traini
 
 ## Workspace Layout
 - [`docs/project_notes.md`](docs/project_notes.md) — Lean project notes, dataset audit summary, and current status.
-- [`docs/protocol.md`](docs/protocol.md) — Locked pre-analysis preregistration protocol (`lnVR`/`lnCVR` dose-dependent variability).
+- [`docs/protocol.md`](docs/protocol.md) — Pre-specified analysis protocol (`lnVR`/`lnCVR` dose-dependent variability).
 - [`docs/results_summary.md`](docs/results_summary.md) — Lean results summary and hypothesis scorecard (H1–H4).
 - [`docs/manuscript_draft.md`](docs/manuscript_draft.md) / [`docs/manuscript_draft.pdf`](docs/manuscript_draft.pdf) — SportRxiv-ready short manuscript and typeset PDF.
 - [`scripts/build_pdf.py`](scripts/build_pdf.py) — Converts `docs/manuscript_draft.md` into a typeset PDF via headless Chrome.

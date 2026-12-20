@@ -43,12 +43,50 @@ figcaption { font-size: 9pt; color: #333; margin-top: 4pt; text-align: left; fon
 """
 
 
+STAT_SUBS = [
+    ("lnVR_post", "lnVR<sub>post</sub>"),
+    ("lnCVR_post", "lnCVR<sub>post</sub>"),
+    ("lnVR_pre", "lnVR<sub>pre</sub>"),
+    ("lnCVR_pre", "lnCVR<sub>pre</sub>"),
+    ("lnVR_Δ", "lnVR<sub>Δ</sub>"),
+    ("SD_IR,max", "SD<sub>IR,max</sub>"),
+    ("SD_IR", "SD<sub>IR</sub>"),
+    ("CV_pre", "CV<sub>pre</sub>"),
+    ("r_limb", "<em>r</em><sub>limb</sub>"),
+    ("β_lnMean", "β<sub>lnMean</sub>"),
+    ("β_dose", "β<sub>dose</sub>"),
+    ("τ_total", "τ<sub>total</sub>"),
+    ("τ²_study", "τ²<sub>study</sub>"),
+    ("τ²_within", "τ²<sub>within</sub>"),
+    ("<em>s</em>_Δ,1", "<em>s</em><sub>Δ,1</sub>"),
+    ("<em>s</em>_Δ,2", "<em>s</em><sub>Δ,2</sub>"),
+    ("s₁,post", "s<sub>1,post</sub>"),
+    ("s₂,post", "s<sub>2,post</sub>"),
+    ("CV₁,post", "CV<sub>1,post</sub>"),
+    ("CV₂,post", "CV<sub>2,post</sub>"),
+    ("CV₁,pre", "CV<sub>1,pre</sub>"),
+    ("CV₂,pre", "CV<sub>2,pre</sub>"),
+    ("mean₁,post", "mean<sub>1,post</sub>"),
+    ("mean₂,post", "mean<sub>2,post</sub>"),
+    ("mean₁,pre", "mean<sub>1,pre</sub>"),
+    ("mean₂,pre", "mean<sub>2,pre</sub>"),
+]
+
+
+def _apply_stat_subs(segment: str) -> str:
+    for old, new in STAT_SUBS:
+        segment = segment.replace(old, new)
+    return segment
+
+
 def inline_fmt(text: str) -> str:
     s = html.escape(text)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", s)
-    return s
+    # Apply statistical subscripts only outside <code>...</code> spans
+    parts = re.split(r"(<code>.*?</code>)", s)
+    return "".join(p if p.startswith("<code>") else _apply_stat_subs(p) for p in parts)
 
 
 def md_to_html(md_text: str) -> str:
