@@ -31,28 +31,38 @@ ul { margin: 4pt 0 10pt 0; padding-left: 18pt; }
 li { margin-bottom: 4pt; }
 code { font-family: "Menlo", "Consolas", monospace; font-size: 9pt; background: #f4f4f4; padding: 1pt 3pt; border-radius: 2pt; }
 hr { border: none; border-top: 1px solid #ddd; margin: 12pt 0; }
-table { width: 100%; border-collapse: collapse; margin: 10pt 0 4pt 0; font-size: 9pt; break-inside: avoid; }
+table { width: 100%; border-collapse: collapse; margin: 2pt 0 10pt 0; font-size: 9pt; break-inside: avoid; }
 th, td { border-top: 1px solid #bbb; border-bottom: 1px solid #ddd; padding: 5pt 6pt; text-align: left; vertical-align: top; }
 th { background: #f6f6f6; font-weight: bold; border-top: 1.5px solid #333; border-bottom: 1.2px solid #333; }
 figure { margin: 12pt 0; text-align: center; break-inside: avoid; }
 figure img { max-width: 100%; max-height: 4.6in; height: auto; border: 1px solid #eee; }
 figcaption { font-size: 9pt; color: #333; margin-top: 4pt; text-align: left; font-style: italic; }
-.caption { font-size: 9pt; color: #333; margin: 2pt 0 10pt 0; font-style: italic; }
+.caption { font-size: 9pt; color: #333; margin: 12pt 0 4pt 0; font-style: italic; page-break-after: avoid; }
+.eq { margin: 6pt 0 8pt 20pt; padding: 0; font-size: 10pt; }
 .refs li { font-size: 9pt; line-height: 1.4; margin-bottom: 5pt; padding-left: 14pt; text-indent: -14pt; list-style: none; }
 .refs { padding-left: 0; }
 """
 
 
 STAT_SUBS = [
+    ("lnVR_paired", "lnVR<sub>paired</sub>"),
+    ("lnCVR_paired", "lnCVR<sub>paired</sub>"),
     ("lnVR_post", "lnVR<sub>post</sub>"),
     ("lnCVR_post", "lnCVR<sub>post</sub>"),
     ("lnVR_pre", "lnVR<sub>pre</sub>"),
     ("lnCVR_pre", "lnCVR<sub>pre</sub>"),
     ("lnVR_Δ", "lnVR<sub>Δ</sub>"),
+    ("SD_IR,high²", "SD<sub>IR,high</sub>²"),
+    ("SD_IR,low²", "SD<sub>IR,low</sub>²"),
     ("SD_IR,max", "SD<sub>IR,max</sub>"),
     ("SD_IR", "SD<sub>IR</sub>"),
+    ("SD_Δ²", "SD<sub>Δ</sub>²"),
     ("CV_pre", "CV<sub>pre</sub>"),
+    ("<em>r</em>_limb", "<em>r</em><sub>limb</sub>"),
     ("r_limb", "<em>r</em><sub>limb</sub>"),
+    ("ρ_var", "ρ<sub>var</sub>"),
+    ("dose_high", "dose<sub>high</sub>"),
+    ("dose_low", "dose<sub>low</sub>"),
     ("β_lnMean", "β<sub>lnMean</sub>"),
     ("β_dose", "β<sub>dose</sub>"),
     ("τ_total", "τ<sub>total</sub>"),
@@ -149,6 +159,12 @@ def md_to_html(md_text: str) -> str:
             out.append("".join(tbl))
             continue
 
+        # Display equation (prefixed with "> ")
+        if stripped.startswith("> "):
+            out.append(f'<p class="eq">{inline_fmt(stripped[2:].strip())}</p>')
+            i += 1
+            continue
+
         # Unordered list
         if stripped.startswith("- "):
             cls = ' class="refs"' if in_refs else ""
@@ -164,7 +180,7 @@ def md_to_html(md_text: str) -> str:
         i += 1
         while i < len(lines):
             nxt = lines[i].strip()
-            if not nxt or nxt.startswith(("#", "|", "- ", "![", "---")):
+            if not nxt or nxt.startswith(("#", "|", "- ", "> ", "![", "---")):
                 break
             raw_lines.append(lines[i].rstrip("\r\n"))
             i += 1
