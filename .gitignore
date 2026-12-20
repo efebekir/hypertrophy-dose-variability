@@ -2,8 +2,9 @@
 data/raw/
 results/tables/*_arms.csv
 
-# Build intermediates
+# Build intermediates & local notes
 docs/.manuscript_build.html
+docs/project_notes.md
 
 # Python & environments
 __pycache__/
