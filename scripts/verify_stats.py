@@ -81,6 +81,8 @@ def test_excess_sd_ir() -> None:
 def test_python_vs_r_crosscheck() -> None:
     with open(ROOT / "results/summary.json") as f:
         py = json.load(f)
+    with open(ROOT / "results/additional_checks.json") as f:
+        add = json.load(f)
     with open(ROOT / "results/r_crosscheck.json") as f:
         rr = json.load(f)
 
@@ -99,6 +101,25 @@ def test_python_vs_r_crosscheck() -> None:
             assert sd < 0.002, f"Mismatch se {ds} {m}: py={p_res['se']} vs R={r_res['se']}"
             assert dd < 0.25, f"Mismatch df {ds} {m}: py={p_res['df_satt']} vs R={r_res['df_satt']}"
 
+    extra_pairs = [
+        ("pelland_log2_dose_d_lnVR", py["dose_origin_regression"]["pelland_d_lnVR_per_doubling"]),
+        ("pelland_log2_dose_d_lnCVR", py["dose_origin_regression"]["pelland_d_lnCVR_per_doubling"]),
+        ("robinson_h2_direct_d_lnCVR", py["hypotheses"]["H2_rir_fatigue_direct_0_1_vs_2_5"]),
+        ("robinson_n_ge_12_d_lnVR", add["large_trial_subsets"]["robinson_n_ge_12_d_lnVR"]),
+        ("robinson_n_ge_12_d_lnCVR", add["large_trial_subsets"]["robinson_n_ge_12_d_lnCVR"]),
+    ]
+    for name, p_res in extra_pairs:
+        r_res = rr["additional"][name]
+        ed = abs(p_res["est"] - r_res["est"])
+        sd = abs(p_res["se"] - r_res["se"])
+        dd = abs(p_res["df_satt"] - r_res["df_satt"])
+        max_est_diff = max(max_est_diff, ed)
+        max_se_diff = max(max_se_diff, sd)
+        max_df_diff = max(max_df_diff, dd)
+        assert ed < 0.002, f"Mismatch est {name}: py={p_res['est']} vs R={r_res['est']}"
+        assert sd < 0.002, f"Mismatch se {name}: py={p_res['se']} vs R={r_res['se']}"
+        assert dd < 0.25, f"Mismatch df {name}: py={p_res['df_satt']} vs R={r_res['df_satt']}"
+
     for km in ["pelland_per_10sets", "robinson_per_3rir"]:
         for pk in ["beta_ln_mean_post", "beta_dose_per_unit"]:
             p_res = py["mean_variance_regression"][km][pk]
@@ -108,7 +129,7 @@ def test_python_vs_r_crosscheck() -> None:
 
     assert py["meta"]["study_overlap_count"] == 0, "Expected 0 study overlap"
     print(
-        f"[PASS] test_python_vs_r_crosscheck (10 REML+CR2 models + 4 FE-CR2 params match metafor+clubSandwich! "
+        f"[PASS] test_python_vs_r_crosscheck (15 REML+CR2 models + 4 FE-CR2 params match metafor+clubSandwich! "
         f"max |Δest|={max_est_diff:.2e}, |Δse|={max_se_diff:.2e}, |Δdf|={max_df_diff:.3f})"
     )
 
@@ -118,7 +139,7 @@ def main() -> None:
     test_cr2_and_satterthwaite_df()
     test_excess_sd_ir()
     test_python_vs_r_crosscheck()
-    print("\nALL REVISION 3 VERIFICATION & R CROSS-CHECK TESTS PASSED (4/4).")
+    print("\nALL VERIFICATION & R CROSS-CHECK TESTS PASSED (4/4).")
 
 
 if __name__ == "__main__":

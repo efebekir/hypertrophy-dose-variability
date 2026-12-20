@@ -650,12 +650,12 @@ def main() -> None:
 
     # Through-the-origin dose-standardized regressions (Delta-dose = 0 -> 0)
     Xp_o = (p_c["abs_delta_dose"].to_numpy() / 10.0)[:, None]
-    Xp_log = np.log(p_c["dose_high"].to_numpy() / p_c["dose_low"].to_numpy())[:, None]
+    Xp_log2 = np.log2(p_c["dose_high"].to_numpy() / p_c["dose_low"].to_numpy())[:, None]
     Xr_o = (r_c["abs_delta_dose"].to_numpy() / 3.0)[:, None]
     summary["dose_origin_regression"]["pelland_d_lnVR_per_10sets"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_o, param_index=0)
     summary["dose_origin_regression"]["pelland_d_lnCVR_per_10sets"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_o, param_index=0)
-    summary["dose_origin_regression"]["pelland_d_lnVR_per_log_ratio"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_log, param_index=0)
-    summary["dose_origin_regression"]["pelland_d_lnCVR_per_log_ratio"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_log, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnVR_per_doubling"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_log2, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnCVR_per_doubling"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_log2, param_index=0)
     summary["dose_origin_regression"]["robinson_d_lnVR_per_3rir"] = fit_c(r_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xr_o, param_index=0)
     summary["dose_origin_regression"]["robinson_d_lnCVR_per_3rir"] = fit_c(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xr_o, param_index=0)
 
@@ -679,6 +679,7 @@ def main() -> None:
 
     # H2 (direct 0-1 vs 2-5 RIR pairs, avoiding lowest-dose reference exclusion)
     r_fat_direct = build_direct_rir_fatigue_pairs(r_act)
+    r_fat_direct.to_csv(TABLES_DIR / "robinson_h2_direct_pairs.csv", index=False)
     summary["hypotheses"]["H2_rir_fatigue_direct_0_1_vs_2_5"] = fit_c(r_fat_direct, "d_lnCVR", "v_d_lnCVR", None)
     summary["hypotheses"]["H2_rir_strict_0_vs_gt0"] = fit_c(r_c[(r_c["dose_high"] == 0.0) & (r_c["dose_low"] > 0.0)], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
     summary["hypotheses"]["H2_rir_stim_le5_vs_gt5"] = fit_c(r_c[(r_c["dose_high"] <= 5.0) & (r_c["dose_low"] > 5.0)], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
@@ -723,6 +724,7 @@ def main() -> None:
         ("Extreme-arm (zero shared arms)", p_ext, None),
         ("Between-subject only", p_c[p_c["design"] == "between"], "cov_ref_"),
         ("Arm n >= 8 only", p_c[(p_c["n_high"] >= 8) & (p_c["n_low"] >= 8)], "cov_ref_"),
+        ("Arm n >= 12 only", p_c[(p_c["n_high"] >= 12) & (p_c["n_low"] >= 12)], "cov_ref_"),
         ("Whole-muscle imaging only", p_c[p_c["whole_muscle"]], "cov_ref_"),
         ("1D Muscle thickness only", p_c[p_c["outcome_dim"] == "1D_thickness"], "cov_ref_"),
         ("2D CSA / 3D Volume only", p_c[p_c["outcome_dim"] == "2D_CSA_or_3D_vol"], "cov_ref_"),
@@ -741,6 +743,7 @@ def main() -> None:
         ("Extreme-arm (zero shared arms)", r_ext, None),
         ("Between-subject only", r_c[r_c["design"] == "between"], "cov_ref_"),
         ("Arm n >= 8 only", r_c[(r_c["n_high"] >= 8) & (r_c["n_low"] >= 8)], "cov_ref_"),
+        ("Arm n >= 12 only", r_c[(r_c["n_high"] >= 12) & (r_c["n_low"] >= 12)], "cov_ref_"),
         ("Whole-muscle imaging only", r_c[r_c["whole_muscle"]], "cov_ref_"),
         ("1D Muscle thickness only", r_c[r_c["outcome_dim"] == "1D_thickness"], "cov_ref_"),
         ("2D CSA / 3D Volume only", r_c[r_c["outcome_dim"] == "2D_CSA_or_3D_vol"], "cov_ref_"),
@@ -760,20 +763,31 @@ def main() -> None:
         "robinson_d_lnCVR": run_loso(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR"),
     }
 
-    # Programmatic study overlap join on normalized surname + 4-digit year
+    # Programmatic study overlap check on full normalized author string + 4-digit year + fuzzy same-year near-matches
+    import difflib
     import re
-    def norm_key(lbl: str) -> tuple[str, str]:
+
+    def norm_author_year(lbl: str) -> tuple[str, str]:
         s = re.sub(r"[^a-z0-9\s]", " ", str(lbl).lower())
         toks = s.split()
         yr = next((t for t in reversed(toks) if len(t) == 4 and t.isdigit()), "")
-        surname = toks[0] if toks else ""
-        return (surname, yr)
+        auth = " ".join(t for t in toks if t != yr)
+        return (auth, yr)
 
-    p_keys = {norm_key(x) for x in p_c["study_label"].unique()}
-    r_keys = {norm_key(x) for x in r_c["study_label"].unique()}
+    p_keys = {norm_author_year(x) for x in p_c["study_label"].unique()}
+    r_keys = {norm_author_year(x) for x in r_c["study_label"].unique()}
     overlap = sorted(p_keys & r_keys)
-    assert len(overlap) == 0, f"Unexpected study overlap: {overlap}"
+    near_matches = []
+    for pa, py in sorted(p_keys):
+        for ra, ry in sorted(r_keys):
+            if py and py == ry:
+                sim = difflib.SequenceMatcher(None, pa, ra).ratio()
+                if sim >= 0.70:
+                    near_matches.append({"pelland": f"{pa} {py}", "robinson": f"{ra} {ry}", "similarity": round(sim, 3)})
+    assert len(overlap) == 0, f"Unexpected exact study overlap: {overlap}"
+    assert len(near_matches) == 0, f"Unexpected near-match study overlap: {near_matches}"
     summary["meta"]["study_overlap_count"] = len(overlap)
+    summary["meta"]["study_overlap_near_matches"] = near_matches
 
     inc = pd.concat([
         p_c[["study_id", "study_label"]].drop_duplicates().assign(dataset="pelland_volume"),
@@ -784,7 +798,7 @@ def main() -> None:
     with open(SUMMARY_JSON, "w") as f:
         json.dump(summary, f, indent=2)
 
-    print("=== REVISION 3 ANALYSIS COMPLETE ===")
+    print("=== ANALYSIS COMPLETE ===")
     print(f"r_emp (post-filter): Pelland={p_r_emp:.3f} (CV_pre={p_cv_med:.3f}), Robinson={r_r_emp:.3f} (CV_pre={r_cv_med:.3f})")
     print("CV_pre by dim — Pelland:", summary["meta"]["pelland_cv_by_dim"], "| Robinson:", summary["meta"]["robinson_cv_by_dim"])
     for ds in ["pelland", "robinson"]:

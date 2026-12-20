@@ -9,10 +9,10 @@ Reproducible statistical re-analysis and meta-research on open resistance-traini
 - [`scripts/build_pdf.py`](scripts/build_pdf.py) — Converts `docs/manuscript_draft.md` into a typeset PDF via headless Chrome.
 - [`LICENSE`](LICENSE) — MIT (code) and CC-BY 4.0 (text and figures).
 - [`scripts/run_analysis.py`](scripts/run_analysis.py) — Reproducible CHE/REML + CRVE meta-analysis pipeline (`results/summary.json`, `results/tables/`).
-- [`scripts/additional_checks.py`](scripts/additional_checks.py) — Additional sensitivity, baseline-balance, Egger, and large-trial checks (`results/additional_checks.json`).
-- [`scripts/crosscheck_r.R`](scripts/crosscheck_r.R) — Independent R cross-check (`metafor::rma.mv` + `clubSandwich::coef_test(vcov="CR2")`).
+- [`scripts/additional_checks.py`](scripts/additional_checks.py) — Additional sensitivity, baseline-balance, Egger, sample-size sweep, and lab-clustering checks (`results/additional_checks.json`).
+- [`scripts/crosscheck_r.R`](scripts/crosscheck_r.R) — Independent R cross-check (`metafor::rma.mv` + `clubSandwich::coef_test(vcov="CR2")`) across 15 REML+CR2 models and 2 FE models.
 - [`scripts/verify_stats.py`](scripts/verify_stats.py) — Automated mathematical & Python-vs-R cross-check test suite.
-- [`scripts/make_figures.py`](scripts/make_figures.py) — Generates 4 publication-grade figures in `results/figures/`.
+- [`scripts/make_figures.py`](scripts/make_figures.py) — Generates 5 publication-grade figures in `results/figures/`.
 - `data/raw/pelland_volume/` — Verbatim OSF files from Pelland et al. ([`osf.io/6z3xu`](https://osf.io/6z3xu/)).
 - `data/raw/robinson_ptf/` — Verbatim OSF files from Robinson et al. ([`osf.io/7knsj`](https://osf.io/7knsj/)).
 - [`scripts/inspect_datasets.py`](scripts/inspect_datasets.py) — Audits schemas, raw pre/post completeness, designs, and exposure ranges.

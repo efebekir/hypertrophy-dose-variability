@@ -1,4 +1,4 @@
-"""Generate 4 publication-grade figures from results/summary.json and results/tables/*.csv."""
+"""Generate 5 publication-grade figures from results/summary.json, additional_checks.json, and results/tables/*.csv."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TABLES_DIR = ROOT / "results/tables"
 FIGURES_DIR = ROOT / "results/figures"
 SUMMARY_JSON = ROOT / "results/summary.json"
+ADD_JSON = ROOT / "results/additional_checks.json"
 
 plt.rcParams.update(
     {
@@ -28,7 +29,6 @@ plt.rcParams.update(
 
 
 def make_fig1(summary: dict) -> None:
-    eq = float(np.log(1.10))
     metrics = [
         ("lnVR_post", "Post-training lnVR\n(SD ratio)"),
         ("lnCVR_post", "Post-training lnCVR\n(CV ratio)"),
@@ -79,7 +79,6 @@ def make_fig1(summary: dict) -> None:
 
 def make_fig2(summary: dict) -> None:
     arms = pd.read_csv(TABLES_DIR / "pelland_arms.csv")
-    eq = float(np.log(1.10))
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.2, 7.2), sharex=True)
     buckets = summary["arm_buckets"]["pelland"]
@@ -144,7 +143,6 @@ def make_fig2(summary: dict) -> None:
 
 def make_fig3(summary: dict) -> None:
     arms = pd.read_csv(TABLES_DIR / "robinson_arms.csv")
-    eq = float(np.log(1.10))
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.2, 7.2), sharex=True)
     buckets = summary["arm_buckets"]["robinson"]
@@ -206,55 +204,120 @@ def make_fig3(summary: dict) -> None:
 
 
 def make_fig4(summary: dict) -> None:
-    eq = float(np.log(1.10))
-    fig, axes = plt.subplots(1, 2, figsize=(13.2, 6.8))
+    fig, axes = plt.subplots(1, 2, figsize=(13.6, 7.6))
 
-    for ax, ds, title, color in [
-        (axes[0], "pelland", "A. Volume (Pelland) — ΔlnCVR & ΔlnVR Sensitivity", "#1f77b4"),
-        (axes[1], "robinson", "B. Proximity to Failure (Robinson) — ΔlnCVR & ΔlnVR Sensitivity", "#d95f02"),
+    for ax, ds, title, col_cvr, col_vr in [
+        (axes[0], "pelland", "A. Volume (Pelland) — ΔlnVR & ΔlnCVR Sensitivity", "#1f77b4", "#5c9bd1"),
+        (axes[1], "robinson", "B. Proximity to Failure (Robinson) — ΔlnVR & ΔlnCVR Sensitivity", "#d95f02", "#e8985e"),
     ]:
-        specs = summary["sensitivity_d_lnCVR"][ds]
+        specs_cvr = summary["sensitivity_d_lnCVR"][ds]
         specs_vr = summary["sensitivity_d_lnVR"][ds]
-        y_pos = np.arange(len(specs))[::-1]
+        y_pos = np.arange(len(specs_cvr))[::-1]
         ax.axvline(0.0, color="black", linestyle="--", linewidth=1)
 
-        for y, row in zip(y_pos, specs):
-            if not np.isfinite(row["est"]):
-                continue
-            ax.errorbar(
-                row["est"],
-                y,
-                xerr=[[row["est"] - row["ci_low"]], [row["ci_high"] - row["est"]]],
-                fmt="o",
-                color=color,
-                ecolor=color,
-                elinewidth=1.8,
-                capsize=3.5,
-                markersize=6,
-            )
-            ax.text(row["ci_high"] + 0.01, y, f"{row['est']:+.3f} (J={row['J']})", va="center", fontsize=8)
+        for i, (y, r_cvr, r_vr) in enumerate(zip(y_pos, specs_cvr, specs_vr)):
+            if np.isfinite(r_vr["est"]):
+                ax.errorbar(
+                    r_vr["est"], y + 0.16,
+                    xerr=[[r_vr["est"] - r_vr["ci_low"]], [r_vr["ci_high"] - r_vr["est"]]],
+                    fmt="s", color=col_vr, ecolor=col_vr, mfc="white", mew=1.4,
+                    elinewidth=1.4, capsize=2.8, markersize=5.2,
+                    label="ΔlnVR (SD ratio)" if i == 0 else None,
+                )
+            if np.isfinite(r_cvr["est"]):
+                ax.errorbar(
+                    r_cvr["est"], y - 0.16,
+                    xerr=[[r_cvr["est"] - r_cvr["ci_low"]], [r_cvr["ci_high"] - r_cvr["est"]]],
+                    fmt="o", color=col_cvr, ecolor=col_cvr,
+                    elinewidth=1.7, capsize=3.0, markersize=5.6,
+                    label="ΔlnCVR (CV ratio)" if i == 0 else None,
+                )
+                right_x = max(r_cvr["ci_high"], r_vr["ci_high"] if np.isfinite(r_vr["ci_high"]) else r_cvr["ci_high"])
+                ax.text(right_x + 0.012, y, f"{r_vr['est']:+.3f} / {r_cvr['est']:+.3f} (J={r_cvr['J']})", va="center", fontsize=7.6)
 
         ax.set_yticks(y_pos)
-        ax.set_yticklabels([r["spec"] for r in specs], fontsize=8.5)
-        ax.set_xlabel("Baseline-Adjusted ΔlnCVR (95% CI)")
+        ax.set_yticklabels([r["spec"] for r in specs_cvr], fontsize=8.4)
+        ax.set_xlabel("Baseline-Adjusted Log Ratio (CR2 95% CI)")
         ax.set_title(title)
-        ax.set_xlim(-0.30, 0.42)
+        ax.set_xlim(-0.30, 0.50)
         ax.grid(axis="x", alpha=0.2)
+        ax.legend(loc="lower left", frameon=True, fontsize=8.0)
 
-    fig.suptitle("Sensitivity Analysis of Baseline-Adjusted ΔlnCVR Across Analytical Specifications", fontsize=12.5, fontweight="bold", y=1.01)
+    fig.suptitle("Sensitivity Analysis of Baseline-Adjusted ΔlnVR and ΔlnCVR Across Specifications", fontsize=12.5, fontweight="bold", y=1.01)
     plt.tight_layout()
     fig.savefig(FIGURES_DIR / "fig4_sensitivity_multiverse.png", bbox_inches="tight")
+    plt.close(fig)
+
+
+def make_fig5(summary: dict, add: dict) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(13.8, 8.6))
+
+    for ax, ds, title, base_col in [
+        (axes[0], "pelland", "A. Weekly Volume (Pelland; J = 20)", "#1f77b4"),
+        (axes[1], "robinson", "B. Proximity to Failure (Robinson; J = 26)", "#d95f02"),
+    ]:
+        rows = add["per_study_summary"][ds]
+        y_pos = np.arange(len(rows))[::-1]
+        pooled = summary["primary"][ds]["d_lnCVR"]["est"]
+
+        ax.axvline(0.0, color="black", linestyle="-", linewidth=0.9, alpha=0.7)
+        ax.axvline(pooled, color=base_col, linestyle="--", linewidth=1.2, alpha=0.85, label=f"Pooled ΔlnCVR ({pooled:+.3f})")
+
+        # Divider between n >= 12 and n < 12
+        n12_idx = [i for i, r in enumerate(rows) if r["n_min"] >= 12]
+        if n12_idx and len(n12_idx) < len(rows):
+            div_y = y_pos[n12_idx[-1]] - 0.5
+            ax.axhline(div_y, color="#546e7a", linestyle=":", linewidth=1.1)
+            ax.text(0.82, div_y + 0.15, "n ≥ 12 per arm ↑", ha="right", va="bottom", fontsize=7.8, color="#37474f")
+            ax.text(0.82, div_y - 0.18, "n < 12 per arm ↓", ha="right", va="top", fontsize=7.8, color="#37474f")
+
+        upo_labeled = False
+        other_labeled = False
+        for y, r in zip(y_pos, rows):
+            m = r["d_lnCVR"]
+            is_upo = r.get("is_upo_lab", False)
+            col = "#b71c1c" if is_upo else base_col
+            fmt = "D" if is_upo else "o"
+            lbl = None
+            if is_upo and not upo_labeled:
+                lbl = "UPO velocity-loss lab (4 trials)"
+                upo_labeled = True
+            elif (not is_upo) and not other_labeled:
+                lbl = "Study IVW ΔlnCVR (95% CI)"
+                other_labeled = True
+            ax.errorbar(
+                m["est"], y,
+                xerr=[[m["est"] - m["ci_low"]], [m["ci_high"] - m["est"]]],
+                fmt=fmt, color=col, ecolor=col,
+                elinewidth=1.3, capsize=2.5, markersize=5.2, label=lbl,
+            )
+
+        labels = [f"{r['study_label']} (n≥{r['n_min']})" for r in rows]
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(labels, fontsize=7.8)
+        ax.set_xlabel("Study-Level Baseline-Adjusted ΔlnCVR (95% CI)")
+        ax.set_title(title)
+        ax.set_xlim(-1.10, 0.88)
+        ax.grid(axis="x", alpha=0.2)
+        ax.legend(loc="lower left", frameon=True, fontsize=7.8)
+
+    fig.suptitle("Per-Study Baseline-Adjusted ΔlnCVR Sorted by Minimum Arm Sample Size", fontsize=12.5, fontweight="bold", y=1.01)
+    plt.tight_layout()
+    fig.savefig(FIGURES_DIR / "fig5_study_forest.png", bbox_inches="tight")
     plt.close(fig)
 
 
 def main() -> None:
     with open(SUMMARY_JSON) as f:
         summary = json.load(f)
+    with open(ADD_JSON) as f:
+        add = json.load(f)
     make_fig1(summary)
     make_fig2(summary)
     make_fig3(summary)
     make_fig4(summary)
-    print("Generated 4 figures in", FIGURES_DIR)
+    make_fig5(summary, add)
+    print("Generated 5 figures in", FIGURES_DIR)
 
 
 if __name__ == "__main__":

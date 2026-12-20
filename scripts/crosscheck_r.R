@@ -59,6 +59,28 @@ fit_r_meta <- function(df, y_col, v_col, cov_col) {
   )
 }
 
+fit_r_meta_mod <- function(df, y_col, v_col, cov_col, mods_formula, param_idx = 1) {
+  df$obs_id <- seq_len(nrow(df))
+  V <- build_V(df, v_col, cov_col, rho = 0.6)
+  mod <- rma.mv(
+    yi = df[[y_col]],
+    V = V,
+    mods = mods_formula,
+    random = ~ 1 | study_id / obs_id,
+    data = df,
+    method = "REML"
+  )
+  ct <- coef_test(mod, vcov = "CR2", cluster = df$study_id)
+  list(
+    est = as.numeric(ct$beta[param_idx]),
+    se = as.numeric(ct$SE[param_idx]),
+    df_satt = as.numeric(ct$df_Satt[param_idx]),
+    p_value = as.numeric(ct$p_Satt[param_idx]),
+    tau2_study = as.numeric(mod$sigma2[1]),
+    tau2_within = as.numeric(mod$sigma2[2])
+  )
+}
+
 fit_r_fe_mv <- function(arms_csv, dose_col, dose_scale) {
   d <- read.csv(arms_csv, check.names = FALSE)
   d$cluster_sm <- paste0(d$study_id, "||", d$measure)
@@ -84,6 +106,7 @@ r_c <- read.csv("results/tables/robinson_contrasts.csv", check.names = FALSE)
 
 out <- list(
   primary = list(pelland = list(), robinson = list()),
+  additional = list(),
   mean_variance_regression = list()
 )
 
@@ -102,6 +125,18 @@ for (sp in specs) {
 
 out$mean_variance_regression$pelland_per_10sets <- fit_r_fe_mv("results/tables/pelland_arms.csv", "sets.week.fractional", 10.0)
 out$mean_variance_regression$robinson_per_3rir <- fit_r_fe_mv("results/tables/robinson_arms.csv", "avg.rir", -3.0)
+
+# Additional models cross-checked in R: log2 dose-ratio, H2 direct pairs, Robinson n >= 12
+p_c$log2_ratio <- log2(p_c$dose_high / p_c$dose_low)
+out$additional$pelland_log2_dose_d_lnVR <- fit_r_meta_mod(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", ~ 0 + log2_ratio, 1)
+out$additional$pelland_log2_dose_d_lnCVR <- fit_r_meta_mod(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", ~ 0 + log2_ratio, 1)
+
+h2_df <- read.csv("results/tables/robinson_h2_direct_pairs.csv", check.names = FALSE)
+out$additional$robinson_h2_direct_d_lnCVR <- fit_r_meta(h2_df, "d_lnCVR", "v_d_lnCVR", NULL)
+
+r12 <- r_c[r_c$n_high >= 12 & r_c$n_low >= 12, ]
+out$additional$robinson_n_ge_12_d_lnVR <- fit_r_meta(r12, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR")
+out$additional$robinson_n_ge_12_d_lnCVR <- fit_r_meta(r12, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
 
 write_json(out, "results/r_crosscheck.json", auto_unbox = TRUE, pretty = TRUE)
 cat("=== R METAFOR + CLUBSANDWICH CROSS-CHECK COMPLETE ===\n")
