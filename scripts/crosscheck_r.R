@@ -94,7 +94,7 @@ fit_r_fe_mv <- function(arms_csv, dose_col, dose_scale) {
   d$x_dose <- d[[dose_col]] / dose_scale
   d$w <- 2 * (d$n - 1)
   fit <- lm(y ~ x_mpost + x_spre + x_mpre + x_dose + factor(cluster_sm), data = d, weights = w)
-  ct <- coef_test(fit, vcov = "CR2", cluster = d$study_id)
+  ct <- coef_test(fit, vcov = "CR2", cluster = d$study_id, inverse_var = TRUE)
   list(
     beta_ln_mean_post = list(est = as.numeric(ct["x_mpost", "beta"]), se = as.numeric(ct["x_mpost", "SE"]), df_satt = as.numeric(ct["x_mpost", "df_Satt"]), p_value = as.numeric(ct["x_mpost", "p_Satt"])),
     beta_dose_per_unit = list(est = as.numeric(ct["x_dose", "beta"]), se = as.numeric(ct["x_dose", "SE"]), df_satt = as.numeric(ct["x_dose", "df_Satt"]), p_value = as.numeric(ct["x_dose", "p_Satt"]))

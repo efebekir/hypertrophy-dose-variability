@@ -18,28 +18,28 @@
         "tau2_within": 3.218e-12
       },
       "d_lnVR": {
-        "est": 0.0194,
-        "se": 0.0368,
-        "df_satt": 17.6012,
-        "p_value": 0.6052,
-        "tau2_study": 1.7925e-11,
-        "tau2_within": 0.0217
+        "est": 0.0214,
+        "se": 0.0376,
+        "df_satt": 17.3064,
+        "p_value": 0.5772,
+        "tau2_study": 0.0026,
+        "tau2_within": 0.0274
       },
       "d_lnCVR": {
-        "est": -0.0086,
-        "se": 0.035,
-        "df_satt": 17.5991,
-        "p_value": 0.808,
-        "tau2_study": 1.0813e-11,
-        "tau2_within": 0.02
+        "est": -0.0081,
+        "se": 0.0354,
+        "df_satt": 16.9774,
+        "p_value": 0.8222,
+        "tau2_study": 1.1081e-10,
+        "tau2_within": 0.0261
       },
       "d_lnRR": {
-        "est": 0.0282,
-        "se": 0.009,
-        "df_satt": 16.3609,
-        "p_value": 0.0061,
-        "tau2_study": 0.0006,
-        "tau2_within": 0.0008
+        "est": 0.0279,
+        "se": 0.0088,
+        "df_satt": 16.8747,
+        "p_value": 0.0054,
+        "tau2_study": 0.0007,
+        "tau2_within": 0.0009
       }
     },
     "robinson": {
@@ -87,20 +87,20 @@
   },
   "additional": {
     "pelland_log2_dose_d_lnVR": {
-      "est": 0.0446,
-      "se": 0.0229,
-      "df_satt": 9.8066,
-      "p_value": 0.0805,
-      "tau2_study": 1.9007e-11,
-      "tau2_within": 0.0209
+      "est": 0.0443,
+      "se": 0.0226,
+      "df_satt": 9.4513,
+      "p_value": 0.0801,
+      "tau2_study": 0.0022,
+      "tau2_within": 0.0265
     },
     "pelland_log2_dose_d_lnCVR": {
-      "est": 0.0154,
-      "se": 0.0232,
-      "df_satt": 9.6998,
-      "p_value": 0.5209,
-      "tau2_study": 1.7737e-11,
-      "tau2_within": 0.0199
+      "est": 0.0142,
+      "se": 0.0229,
+      "df_satt": 9.162,
+      "p_value": 0.5513,
+      "tau2_study": 2.7691e-09,
+      "tau2_within": 0.026
     },
     "robinson_h2_direct_d_lnCVR": {
       "est": 0.0211,
@@ -131,29 +131,29 @@
     "pelland_per_10sets": {
       "beta_ln_mean_post": {
         "est": 0.736,
-        "se": 0.4005,
-        "df_satt": 4.8932,
-        "p_value": 0.1267
+        "se": 0.4074,
+        "df_satt": 5.2274,
+        "p_value": 0.1281
       },
       "beta_dose_per_unit": {
         "est": -0.0073,
-        "se": 0.0286,
-        "df_satt": 4.8836,
-        "p_value": 0.8088
+        "se": 0.0293,
+        "df_satt": 6.8026,
+        "p_value": 0.8105
       }
     },
     "robinson_per_3rir": {
       "beta_ln_mean_post": {
         "est": 1.3614,
-        "se": 0.4226,
-        "df_satt": 1.5496,
-        "p_value": 0.1166
+        "se": 0.4537,
+        "df_satt": 8.8826,
+        "p_value": 0.0152
       },
       "beta_dose_per_unit": {
         "est": -0.0065,
-        "se": 0.0178,
-        "df_satt": 3.9778,
-        "p_value": 0.7358
+        "se": 0.0183,
+        "df_satt": 5.2532,
+        "p_value": 0.7377
       }
     }
   }

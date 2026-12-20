@@ -124,8 +124,10 @@ def test_python_vs_r_crosscheck() -> None:
         for pk in ["beta_ln_mean_post", "beta_dose_per_unit"]:
             p_res = py["mean_variance_regression"][km][pk]
             r_res = rr["mean_variance_regression"][km][pk]
-            assert abs(p_res["est"] - r_res["est"]) < 1e-4, f"FE est mismatch {km} {pk}"
-            assert abs(p_res["se"] - r_res["se"]) < 0.04, f"FE se mismatch {km} {pk}"
+            assert abs(p_res["est"] - r_res["est"]) < 1e-4, f"FE est mismatch {km} {pk}: py={p_res['est']} vs R={r_res['est']}"
+            assert abs(p_res["se"] - r_res["se"]) < 0.005, f"FE se mismatch {km} {pk}: py={p_res['se']} vs R={r_res['se']}"
+            assert abs(p_res["df_satt"] - r_res["df_satt"]) < 0.1, f"FE df mismatch {km} {pk}: py={p_res['df_satt']} vs R={r_res['df_satt']}"
+            assert abs(p_res["p_value"] - r_res["p_value"]) < 0.002, f"FE p mismatch {km} {pk}: py={p_res['p_value']} vs R={r_res['p_value']}"
 
     assert py["meta"]["study_overlap_count"] == 0, "Expected 0 study overlap"
     print(

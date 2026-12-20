@@ -269,20 +269,20 @@ def load_pelland() -> tuple[pd.DataFrame, pd.DataFrame, float]:
     )
     hyp = hyp[complete].copy()
 
-    delta_t = hyp["delta.t.value"].copy()
-    if "delta.p.value" in hyp.columns:
-        p_t = stats.t.ppf(1.0 - pd.to_numeric(hyp["delta.p.value"], errors="coerce") / 2.0, df=hyp["n"] - 1)
-        delta_t = delta_t.where(delta_t.notna(), p_t)
+    # For direct change-score SD ratio (lnVR_delta), use strictly reported delta.sd (matching load_robinson)
+    hyp["delta_sd_rec"] = hyp["delta.sd"].copy()
+
+    # For empirical r_emp back-calculation: priority delta.sd -> delta.se -> delta.ci -> delta.t.value (never censored delta.p.value)
     delta_se = hyp["delta.se"].copy()
-    num = hyp["delta.mean"].where(hyp["delta.mean"].notna(), hyp["post.mean"] - hyp["pre.mean"])
-    delta_se = delta_se.where(delta_se.notna(), np.abs(num / delta_t))
     if "delta.ci.upper" in hyp.columns and "delta.ci.lower" in hyp.columns:
         t_crit_ci = 2.0 * stats.t.ppf(0.975, df=hyp["n"] - 1)
         delta_se = delta_se.where(delta_se.notna(), (hyp["delta.ci.upper"] - hyp["delta.ci.lower"]) / t_crit_ci)
-    delta_sd = hyp["delta.sd"].where(hyp["delta.sd"].notna(), delta_se * np.sqrt(hyp["n"]))
-    hyp["delta_sd_rec"] = delta_sd
+    delta_t = hyp["delta.t.value"].copy()
+    num = hyp["delta.mean"].where(hyp["delta.mean"].notna(), hyp["post.mean"] - hyp["pre.mean"])
+    delta_se = delta_se.where(delta_se.notna(), np.abs(num / delta_t))
+    delta_sd_for_r = hyp["delta.sd"].where(hyp["delta.sd"].notna(), delta_se * np.sqrt(hyp["n"]))
 
-    ri = (hyp["pre.sd"] ** 2 + hyp["post.sd"] ** 2 - delta_sd ** 2) / (2.0 * hyp["pre.sd"] * hyp["post.sd"])
+    ri = (hyp["pre.sd"] ** 2 + hyp["post.sd"] ** 2 - delta_sd_for_r ** 2) / (2.0 * hyp["pre.sd"] * hyp["post.sd"])
     ri = ri.where((ri > -1.0) & (ri < 1.0))
     r_emp = weighted_median(ri.to_numpy(dtype=float), hyp["n"].to_numpy(dtype=float))
     hyp["ri_row_wins"] = ri.clip(0.0, 0.95).fillna(r_emp)
