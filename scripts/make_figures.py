@@ -28,7 +28,7 @@ plt.rcParams.update(
 
 
 def make_fig1(summary: dict) -> None:
-    eq = summary["meta"]["equiv_bound_lnCVR"]
+    eq = float(np.log(1.10))
     metrics = [
         ("lnVR_post", "Post-training lnVR\n(SD ratio)"),
         ("lnCVR_post", "Post-training lnCVR\n(CV ratio)"),
@@ -84,7 +84,7 @@ def make_fig1(summary: dict) -> None:
 
 def make_fig2(summary: dict) -> None:
     arms = pd.read_csv(TABLES_DIR / "pelland_arms.csv")
-    eq = summary["meta"]["equiv_bound_lnCVR"]
+    eq = float(np.log(1.10))
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.2, 7.2), sharex=True)
     buckets = summary["arm_buckets"]["pelland"]
@@ -150,7 +150,7 @@ def make_fig2(summary: dict) -> None:
 
 def make_fig3(summary: dict) -> None:
     arms = pd.read_csv(TABLES_DIR / "robinson_arms.csv")
-    eq = summary["meta"]["equiv_bound_lnCVR"]
+    eq = float(np.log(1.10))
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.2, 7.2), sharex=True)
     buckets = summary["arm_buckets"]["robinson"]
@@ -213,14 +213,15 @@ def make_fig3(summary: dict) -> None:
 
 
 def make_fig4(summary: dict) -> None:
-    eq = summary["meta"]["equiv_bound_lnCVR"]
-    fig, axes = plt.subplots(1, 2, figsize=(13.0, 6.8))
+    eq = float(np.log(1.10))
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 6.8))
 
     for ax, ds, title, color in [
-        (axes[0], "pelland", "A. Volume (Pelland) — ΔlnCVR Sensitivity", "#1f77b4"),
-        (axes[1], "robinson", "B. Proximity to Failure (Robinson) — ΔlnCVR Sensitivity", "#d95f02"),
+        (axes[0], "pelland", "A. Volume (Pelland) — ΔlnCVR & ΔlnVR Sensitivity", "#1f77b4"),
+        (axes[1], "robinson", "B. Proximity to Failure (Robinson) — ΔlnCVR & ΔlnVR Sensitivity", "#d95f02"),
     ]:
-        specs = summary["sensitivity"][ds]
+        specs = summary["sensitivity_d_lnCVR"][ds]
+        specs_vr = summary["sensitivity_d_lnVR"][ds]
         y_pos = np.arange(len(specs))[::-1]
         ax.axvspan(-eq, eq, color="#e6f2e6", alpha=0.8)
         ax.axvline(0.0, color="black", linestyle="--", linewidth=1)

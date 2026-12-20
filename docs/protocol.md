@@ -1,7 +1,6 @@
-# Pre-Specified Analysis Protocol: Does Resistance Training Dose Widen Inter-Individual Hypertrophy Variability?
+# Initial Analysis Plan: Does Resistance Training Dose Widen Inter-Individual Hypertrophy Variability?
 
-**Status:** Locked pre-analysis v1.1 (2026-12-20) — no `lnVR`, `lnCVR`, or variance-ratio statistics were computed prior to locking this protocol.  
-*Revision note:* Five methodological upgrades made prior to preprint submission (non-redundant common-reference contrasts with exact shared-reference covariance, CR2 + Satterthwaite *df*, uniform pooled *r* with exact *t*-quantile CI conversion, dose-varying fixed-effects mean–variance regression, and implied SD_IR / direct change-score lnVR_Δ analyses) are documented transparently in Section 2.4 of [`docs/manuscript_draft.md`](manuscript_draft.md).
+**Status:** Initial local analysis plan drafted prior to v1 computation (2026-12-20) and subsequently revised after methodological review; all revisions are logged in Section 2.4 of [`docs/manuscript_draft.md`](manuscript_draft.md).
 
 ---
 

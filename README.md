@@ -10,8 +10,9 @@ Reproducible statistical re-analysis and meta-research on open resistance-traini
 - [`scripts/build_pdf.py`](scripts/build_pdf.py) — Converts `docs/manuscript_draft.md` into a typeset PDF via headless Chrome.
 - [`LICENSE`](LICENSE) — MIT (code) and CC-BY 4.0 (text and figures).
 - [`scripts/run_analysis.py`](scripts/run_analysis.py) — Reproducible CHE/REML + CRVE meta-analysis pipeline (`results/summary.json`, `results/tables/`).
-- [`scripts/reviewer_checks.py`](scripts/reviewer_checks.py) — Post-hoc reviewer-proofing robustness checks & exploratory H4 breakdown (`results/reviewer_checks.json`).
-- [`scripts/verify_stats.py`](scripts/verify_stats.py) — Automated mathematical & output integrity test suite.
+- [`scripts/reviewer_checks.py`](scripts/reviewer_checks.py) — Additional sensitivity and baseline-balance checks (`results/reviewer_checks.json`).
+- [`scripts/crosscheck_r.R`](scripts/crosscheck_r.R) — Independent R cross-check (`metafor::rma.mv` + `clubSandwich::coef_test(vcov="CR2")`).
+- [`scripts/verify_stats.py`](scripts/verify_stats.py) — Automated mathematical & Python-vs-R cross-check test suite.
 - [`scripts/make_figures.py`](scripts/make_figures.py) — Generates 4 publication-grade figures in `results/figures/`.
 - `data/raw/pelland_volume/` — Verbatim OSF files from Pelland et al. ([`osf.io/6z3xu`](https://osf.io/6z3xu/)).
 - `data/raw/robinson_ptf/` — Verbatim OSF files from Robinson et al. ([`osf.io/7knsj`](https://osf.io/7knsj/)).

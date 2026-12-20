@@ -1,0 +1,47 @@
+study_id,study_label,dataset
+1,Amirthalingam 2016,pelland_volume
+2,Longo 2022,pelland_volume
+3,Longo 2022,pelland_volume
+5,Starkey 1996,pelland_volume
+9,Evangelista 2021,pelland_volume
+18,Schoenfeld 2019,pelland_volume
+23,Brigatto 2022,pelland_volume
+26,Radaelli 2015,pelland_volume
+36,Heaselgrave 2019,pelland_volume
+38,Barcelos 2018,pelland_volume
+41,Aube 2022,pelland_volume
+45,Sooneste 2013,pelland_volume
+48,Bottaro 2011,pelland_volume
+51,Mitchell 2012,pelland_volume
+52,Ostrowski 1997,pelland_volume
+59,Roth 2023,pelland_volume
+65,Hammarström 2020,pelland_volume
+66,Enes 2023,pelland_volume
+67,Van Vossel 2023,pelland_volume
+70,Bickel 2011,pelland_volume
+1,Parjea Blanco (2017),robinson_rir
+2,Myrholt (2021),robinson_rir
+3,Pareja Blanco (2020),robinson_rir
+4,Karsten (2019),robinson_rir
+5,Pareja Blanco (2020),robinson_rir
+6,Zaras (2021),robinson_rir
+7,Davies (2021),robinson_rir
+8,Martorelli (2017),robinson_rir
+9,Lasevicius (2019),robinson_rir
+10,Farinas (2019),robinson_rir
+11,Da Silva (2018),robinson_rir
+12,Andersen (2021),robinson_rir
+13,Prestes (2017),robinson_rir
+14,Nobrega (2017),robinson_rir
+15,Santanielo (2020),robinson_rir
+16,Sampson and Groeller (2015),robinson_rir
+17,Rissanen (2022),robinson_rir
+18,Zaras (2022),robinson_rir
+19,Lim (2019),robinson_rir
+20,Terada (2020),robinson_rir
+21,Lacerda (2019),robinson_rir
+22,Robinson (2022),robinson_rir
+23,Almedia Bergamasco (2022),robinson_rir
+24,Rodiles-Guerrero (2022),robinson_rir
+25,Farinas (2022),robinson_rir
+26,Ruple (2023),robinson_rir
