@@ -43,6 +43,22 @@
 
 ---
 
+## Reviewer-Proofing & Mathematical Verification Summary
+
+Run via [`scripts/reviewer_checks.py`](../scripts/reviewer_checks.py) (kept separate from [`scripts/run_analysis.py`](../scripts/run_analysis.py) to preserve strict preregistration separation) and verified via [`scripts/verify_stats.py`](../scripts/verify_stats.py) (**4/4 automated math & integrity test suites passed**).
+
+| Reviewer Check | Weekly Volume (Pelland) | Proximity to Failure (Robinson) |
+| :--- | :--- | :--- |
+| **Extreme-arm only (zero shared-arm overlap)** | `ΔlnCVR = +0.0036 [-0.0377, +0.0448]`, $p = 0.858$ ($J=20, k=52$, *equiv. to 0*) | `ΔlnCVR = -0.0018 [-0.0972, +0.0936]`, $p = 0.969$ ($J=26, k=59$) |
+| **Baseline balance (`lnVR_pre` / `lnCVR_pre`)** | Balanced: `lnVR_pre = -0.0170` ($p=0.611$), `lnCVR_pre = -0.0095` ($p=0.726$) | Slight imbalance: `lnVR_pre = +0.0659` ($p=0.150$), explaining raw `lnVR_post = +0.0935` |
+| **Working correlation $\rho \in [0.0, 0.9]$** | Rock-solid: `+0.0042` to `+0.0089` (all *equiv. to 0*) | Rock-solid: `-0.0181` to `-0.0038` |
+| **Study-averaged REML + HKSJ (1 row/study)** | `+0.0055 [-0.0667, +0.0777]`, $p = 0.874$ (*equiv. to 0*) | `+0.0084 [-0.0857, +0.1025]`, $p = 0.855$ |
+| **Egger small-study asymmetry (`ΔlnCVR ~ SE`)** | Null: `slope = -0.011`, $p = 0.981$ | Negative slope: `-2.125`, $p = 0.023$ (smaller RIR studies showed slightly narrower CV near failure) |
+
+* **Exploratory H4 study-level breakdown** ([`results/tables/h4_study_breakdown.csv`](../results/tables/h4_study_breakdown.csv)): Among the 4 trained studies reporting habitual pre-study volume, **Bickel 2011** (habitual 27 sets/wk, assigned to 3 vs. 9 sets → `ΔlnCVR = -0.167`) and **Aube 2022** (habitual 13.5 sets/wk, assigned to 12 vs. 24 sets → `ΔlnCVR = -0.108`) are consistent with the **habitual-volume mismatch** explanation for why lower-volume arms showed wider relative spread in trained lifters.
+
+---
+
 ## Honest Scientific Caveats
 1. **Group-level summary data vs. individual-level cross-over:** `lnVR`/`lnCVR` tests *marginal* inter-individual variance across parallel/unilateral arms; it can rule out large net widening of population spread, though it cannot rule out rank-order swaps (where individual A thrives at high volume and B thrives at low volume with equal group SDs).
 2. **Subgroup precision:** Overall primary estimates are tightly powered (both `ΔlnCVR` CIs fall cleanly inside $\pm 10\%$), whereas narrow regime subsets (`≥18 sets/wk`: $J=7$; `0–1 vs. 2–5 RIR`: $J=8$) have wider CIs and should be interpreted cautiously.
