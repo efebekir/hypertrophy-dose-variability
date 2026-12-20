@@ -1,7 +1,7 @@
 # Higher Resistance Training Volume and Closer Proximity to Failure Do Not Widen Inter-Individual Hypertrophy Variability: A Meta-Analysis of Variation Across 46 Multi-Arm Trials
 
-**[Author Name(s)]**  
-*[Affiliation / Independent Researcher] — [Email / ORCID]*  
+**Efe Bekir Şenkardeş**  
+*Independent Researcher — efebekirsen@gmail.com — ORCID: 0009-0005-5885-7271*  
 *Preprint draft — Preregistered protocol, analysis code, and reproducibility scripts available in the companion repository.*
 
 ---
@@ -155,6 +155,8 @@ Finally, our baseline audit illustrates a practical methodological lesson: in Ro
 ## 5. Data, Code, and Transparency
 
 All raw data were sourced from the public OSF repositories of Pelland et al. (2025; `https://osf.io/6z3xu/`) and Robinson et al. (2024; `https://osf.io/7knsj/`). Because those OSF repositories carry unspecified licenses, raw spreadsheets are not redistributed verbatim; instead, the companion repository provides a reproducible fetch script (`scripts/fetch_data.py`), the locked pre-analysis protocol (`docs/protocol.md`), the primary analysis script (`scripts/run_analysis.py`), post-hoc robustness checks (`scripts/reviewer_checks.py`), figure generation (`scripts/make_figures.py`), and an automated mathematical verification suite (`scripts/verify_stats.py`).
+
+**AI Assistance Disclosure:** An AI coding and writing assistant was used to assist with literature metadata retrieval, Python statistical scripting, figure and PDF generation, and prose editing. The author defined the research scope and pre-specified physiological hypotheses (H1–H4), reviewed all analytical outputs and automated mathematical verification checks, and takes full responsibility for the integrity and interpretation of the work.
 
 ---
 
