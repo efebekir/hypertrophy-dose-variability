@@ -22,7 +22,13 @@ Reproducible statistical re-analysis and meta-research on open resistance-traini
 # 1. Fetch raw OSF datasets (gitignored due to unspecified OSF licenses)
 python3 scripts/fetch_data.py
 
-# 2. Run statistical analysis & regenerate figures
-uv run --offline --python 3.12 --with pandas --with openpyxl --with numpy --with scipy --with statsmodels --with matplotlib python scripts/run_analysis.py
-uv run --offline --python 3.12 --with pandas --with numpy --with matplotlib python scripts/make_figures.py
+# 2. Run primary analysis, additional checks, R cross-check, and unit tests
+uv run --python 3.12 --with pandas --with openpyxl --with numpy --with scipy python scripts/run_analysis.py
+uv run --python 3.12 --with pandas --with openpyxl --with numpy --with scipy python scripts/additional_checks.py
+Rscript scripts/crosscheck_r.R
+uv run --python 3.12 --with pandas --with openpyxl --with numpy --with scipy python scripts/verify_stats.py
+
+# 3. Regenerate all 5 figures and build the PDF
+uv run --python 3.12 --with pandas --with numpy --with matplotlib python scripts/make_figures.py
+python3 scripts/build_pdf.py
 ```
