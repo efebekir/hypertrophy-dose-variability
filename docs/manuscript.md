@@ -184,7 +184,7 @@ Current multi-arm trial data provide no evidence that higher weekly set volumes 
 
 **Conflicts of Interest:** The author declares no competing interests.
 
-**AI Assistance Disclosure:** An AI coding and writing assistant was used in an assistive capacity for literature metadata retrieval, Python and R statistical scripting, figure and PDF generation, and prose editing. The author defined the research scope and domain hypotheses (H1–H4), reviewed all analytical outputs and R cross-check verifications, and takes full responsibility for the integrity and interpretation of the work.
+**AI Assistance Disclosure:** Generative AI was used in an assistive capacity during this project via Google Antigravity (Gemini models, December 2026), including separate sessions used for independent code and manuscript auditing. Specifically, AI tools assisted with literature metadata retrieval, Python and R statistical scripting, figure and PDF generation, and prose editing. The author defined the research scope and domain hypotheses (H1–H4), understands and verified all statistical analyses (including independent verification of 15 REML+CR2 models and both fixed-effects models in R `metafor` and `clubSandwich` alongside automated unit tests), and reviewed and takes full responsibility for the content, accuracy, and interpretation of the entire manuscript.
 
 ---
 
