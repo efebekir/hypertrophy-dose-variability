@@ -292,7 +292,12 @@ def make_fig5(summary: dict, add: dict) -> None:
                 elinewidth=1.3, capsize=2.5, markersize=5.2, label=lbl,
             )
 
-        labels = [f"{r['study_label']} (n≥{r['n_min']})" for r in rows]
+        display_fixes = {
+            "Parjea Blanco (2017)": "Pareja-Blanco (2017)",
+            "Pareja Blanco (2020)": "Pareja-Blanco (2020)",
+            "Almedia Bergamasco (2022)": "Almeida Bergamasco (2022)",
+        }
+        labels = [f"{display_fixes.get(r['study_label'], r['study_label'])} (n≥{r['n_min']})" for r in rows]
         ax.set_yticks(y_pos)
         ax.set_yticklabels(labels, fontsize=7.8)
         ax.set_xlabel("Study-Level Baseline-Adjusted ΔlnCVR (95% CI)")

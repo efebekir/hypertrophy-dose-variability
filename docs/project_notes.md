@@ -1,7 +1,7 @@
 # Muscle Hypertrophy Meta-Research — Project Notes
 
 ## Goal
-Produce a rigorous, preregistered, fully reproducible minor scientific study (suitable for a **SportRxiv** short report / methodological paper) using open peer-reviewed hypertrophy trial datasets from OSF.
+Produce a rigorous, transparent, fully reproducible secondary meta-analysis of variation (suitable for a **SportRxiv** short report / methodological paper) using open peer-reviewed hypertrophy trial datasets from OSF.
 
 ---
 
@@ -38,10 +38,10 @@ Both flagship hypertrophy meta-regressions were downloaded verbatim from OSF and
 
 ---
 
-## Current Status & Locked Scope
+## Current Status
 
 * **Step 1 (Audit & Novelty Check — Done, 2026-12-19):** Verified via OpenAlex (all 40 citing works of Steele et al., 2023 + full-text search) and Pelland's `Control.Group.Steele.2023.R` that **no prior meta-analysis or preprint has tested dose-dependent `lnVR`/`lnCVR` across weekly volume or proximity to failure**.
-* **Step 2 (Preregistration Protocol — Locked):** Written and locked pre-analysis in [`docs/protocol.md`](protocol.md) (v1.1, including user's H1–H4 domain hypotheses).
-* **Step 3 (Analysis, Figures & Verification — Done, 2026-12-20):** Executed [`scripts/run_analysis.py`](../scripts/run_analysis.py), [`scripts/additional_checks.py`](../scripts/additional_checks.py), [`scripts/crosscheck_r.R`](../scripts/crosscheck_r.R), [`scripts/verify_stats.py`](../scripts/verify_stats.py) (4/4 tests passed; Python matches R `metafor`+`clubSandwich` to `4.0e-5`), and [`scripts/make_figures.py`](../scripts/make_figures.py).
+* **Step 2 (Initial Analysis Plan — Drafted 2026-12-20):** Drafted pre-analysis in [`docs/protocol.md`](protocol.md) (including H1–H4 domain hypotheses); all subsequent methodological revisions are documented transparently in Section 2.4 of the manuscript.
+* **Step 3 (Analysis, Figures & R Cross-Check — Done, 2026-12-20):** Executed [`scripts/run_analysis.py`](../scripts/run_analysis.py), [`scripts/additional_checks.py`](../scripts/additional_checks.py), [`scripts/crosscheck_r.R`](../scripts/crosscheck_r.R), [`scripts/verify_stats.py`](../scripts/verify_stats.py) (4/4 tests passed; 15 REML+CR2 models match R `metafor`+`clubSandwich` to `4.7e-5`), and [`scripts/make_figures.py`](../scripts/make_figures.py) (5 figures).
 * **Step 4 (Final Manuscript & PDF — Done, 2026-12-20):** Finalized [`docs/manuscript_draft.md`](manuscript_draft.md) and [`docs/manuscript_draft.pdf`](manuscript_draft.pdf) (removed stale `docs/results_summary.md` so the manuscript is the single source of truth).
-* **Step 5 (Next):** Fill in author/affiliation block, optionally email Pelland/Robinson, and submit to SportRxiv.
+* **Step 5 (Next):** Final human read-through, git commit/push, and SportRxiv preprint upload.
