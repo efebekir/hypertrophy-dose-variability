@@ -44,7 +44,7 @@ def make_fig1(summary: dict) -> None:
 
     y_pos = np.arange(len(metrics))[::-1]
     for ax, (ds, title, color) in zip(axes, panels):
-        ax.axvspan(-eq, eq, color="#e6f2e6", alpha=0.8, label="±10% equivalence zone")
+        ax.axvspan(-eq, eq, color="#e6f2e6", alpha=0.8, label="±10% reference band (|ΔlnCVR| ≤ 0.095)")
         ax.axvline(0.0, color="black", linestyle="--", linewidth=1.0)
         ax.axvline(-eq, color="#2e7d32", linestyle=":", linewidth=0.9)
         ax.axvline(eq, color="#2e7d32", linestyle=":", linewidth=0.9)
@@ -68,8 +68,8 @@ def make_fig1(summary: dict) -> None:
         J = summary["primary"][ds]["d_lnCVR"]["J"]
         k = summary["primary"][ds]["d_lnCVR"]["k"]
         ax.set_title(f"{title}\n(J = {J} studies, k = {k} contrasts)")
-        ax.set_xlabel("Log Ratio (Higher Dose vs. Lower Dose)")
-        ax.set_xlim(-0.28, 0.42)
+        ax.set_xlabel("Log Ratio (Higher Dose vs. Lower Dose, CR2 95% CI)")
+        ax.set_xlim(-0.28, 0.52)
         ax.grid(axis="x", alpha=0.25)
 
     axes[0].set_yticks(y_pos)
@@ -214,7 +214,7 @@ def make_fig3(summary: dict) -> None:
 
 def make_fig4(summary: dict) -> None:
     eq = summary["meta"]["equiv_bound_lnCVR"]
-    fig, axes = plt.subplots(1, 2, figsize=(12.5, 6.0))
+    fig, axes = plt.subplots(1, 2, figsize=(13.0, 6.8))
 
     for ax, ds, title, color in [
         (axes[0], "pelland", "A. Volume (Pelland) — ΔlnCVR Sensitivity", "#1f77b4"),

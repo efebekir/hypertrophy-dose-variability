@@ -121,20 +121,27 @@ def md_to_html(md_text: str) -> str:
             out.append(f"<ul{cls}>" + "".join(items) + "</ul>")
             continue
 
-        # Paragraph (collect consecutive non-empty plain lines)
-        para_lines = [stripped]
+        # Paragraph (collect consecutive non-empty plain lines; preserve trailing 2-space <br>)
+        raw_lines = [line.rstrip("\r\n")]
         i += 1
         while i < len(lines):
             nxt = lines[i].strip()
             if not nxt or nxt.startswith(("#", "|", "- ", "![", "---")):
                 break
-            para_lines.append(nxt)
+            raw_lines.append(lines[i].rstrip("\r\n"))
             i += 1
-        para = " ".join(para_lines)
-        if para.startswith("*Table ") and para.endswith("*"):
-            out.append(f'<p class="caption">{inline_fmt(para.strip("*"))}</p>')
+        parts = []
+        for idx_l, rl in enumerate(raw_lines):
+            if rl.endswith("  ") and idx_l < len(raw_lines) - 1:
+                parts.append(inline_fmt(rl.strip()) + "<br>")
+            else:
+                parts.append(inline_fmt(rl.strip()) + (" " if idx_l < len(raw_lines) - 1 else ""))
+        para_html = "".join(parts)
+        raw_joined = " ".join(rl.strip() for rl in raw_lines)
+        if raw_joined.startswith("*Table ") and raw_joined.endswith("*"):
+            out.append(f'<p class="caption">{inline_fmt(raw_joined.strip("*"))}</p>')
         else:
-            out.append(f"<p>{inline_fmt(para)}</p>")
+            out.append(f"<p>{para_html}</p>")
 
     return f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>{CSS}</style></head><body>{''.join(out)}</body></html>"
 
