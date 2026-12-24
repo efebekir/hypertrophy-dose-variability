@@ -1,6 +1,25 @@
 # Muscle Hypertrophy Meta-Research
 
+[![DOI](https://img.shields.io/badge/SportRxiv-10.51224%2FSportRxiv.1240-blue)](https://doi.org/10.51224/SportRxiv.1240)
+
 Reproducible statistical re-analysis and meta-research on open resistance-training hypertrophy datasets.
+
+## Preprint & Citation
+
+**APA:**  
+Şenkardeş, E. B. (2026). *Weekly Resistance Training Volume Does Not Detectably Widen Hypertrophy Variability, Whereas Proximity-to-Failure Evidence Is Inconclusive: A Secondary Meta-Analysis of Variation Across Two Open Datasets.* SportRχiv. https://doi.org/10.51224/SportRxiv.1240
+
+**BibTeX:**
+```bibtex
+@article{senkardes2026hypertrophy_variability,
+  author  = {{\c{S}}enkarde{\c{s}}, Efe Bekir},
+  title   = {Weekly Resistance Training Volume Does Not Detectably Widen Hypertrophy Variability, Whereas Proximity-to-Failure Evidence Is Inconclusive: A Secondary Meta-Analysis of Variation Across Two Open Datasets},
+  year    = {2026},
+  journal = {SportR{$\chi$}iv},
+  doi     = {10.51224/SportRxiv.1240},
+  url     = {https://doi.org/10.51224/SportRxiv.1240}
+}
+```
 
 ## Workspace Layout
 - [`docs/protocol.md`](docs/protocol.md) — Initial analysis plan (`lnVR`/`lnCVR` dose-dependent variability).
