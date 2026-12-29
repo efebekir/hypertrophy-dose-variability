@@ -23,6 +23,7 @@ Secondary meta-analysis of hypertrophy variability across weekly set volume (Pel
 
 ## Repository Structure
 - [`docs/manuscript.md`](docs/manuscript.md) / [`docs/manuscript.pdf`](docs/manuscript.pdf) — Preprint text and PDF.
+- [`docs/supplementary_methods.md`](docs/supplementary_methods.md) — Supplementary Methods (per-study stratification, `delta.sd` audit, coherent-**S** and R cross-check scope).
 - [`docs/protocol.md`](docs/protocol.md) — Initial analysis plan.
 - `scripts/` — Data fetch (`fetch_data.py`), primary analysis (`run_analysis.py`), sensitivity checks (`additional_checks.py`), R cross-check (`crosscheck_r.R`), tests (`verify_stats.py`), and figures (`make_figures.py`).
 - `results/` — Model outputs (`summary.json`, `additional_checks.json`, `r_crosscheck.json`), figures (`figures/`), contrast tables, and Supplementary Table S1 ([`table_s1_study_characteristics.csv`](results/tables/table_s1_study_characteristics.csv)).
