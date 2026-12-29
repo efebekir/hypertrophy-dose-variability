@@ -41,7 +41,9 @@ figure { margin: 12pt 0; text-align: center; break-inside: avoid; }
 figure img { max-width: 100%; max-height: 4.6in; height: auto; border: 1px solid #eee; }
 figcaption { font-size: 9pt; color: #333; margin-top: 4pt; text-align: left; font-style: italic; }
 .caption { font-size: 9pt; color: #333; margin: 12pt 0 4pt 0; font-style: italic; page-break-after: avoid; }
-.eq { margin: 6pt 0 8pt 20pt; padding: 0; font-size: 10pt; }
+.eq { margin: 5pt 0 6pt 20pt; padding: 0; font-size: 9.75pt; }
+.eq-row { display: flex; justify-content: space-between; align-items: baseline; margin: 5pt 0 6pt 20pt; font-size: 9.75pt; break-inside: avoid; }
+.eq-num { margin-left: 12pt; color: #333; white-space: nowrap; font-size: 9.2pt; }
 .refs li { font-size: 9pt; line-height: 1.4; margin-bottom: 5pt; padding-left: 14pt; text-indent: -14pt; list-style: none; }
 .refs { padding-left: 0; }
 """
@@ -79,6 +81,12 @@ STAT_SUBS = [
     ("lnVR_pre", "lnVR<sub>pre</sub>"),
     ("lnCVR_pre", "lnCVR<sub>pre</sub>"),
     ("lnVR_Δ", "lnVR<sub>Δ</sub>"),
+    ("<strong>S</strong>_post", "<strong>S</strong><sub>post</sub>"),
+    ("S_post", "<strong>S</strong><sub>post</sub>"),
+    ("<em>J</em>_lab", "<em>J</em><sub>lab</sub>"),
+    ("J_lab", "<em>J</em><sub>lab</sub>"),
+    ("<em>X</em>_pre", "<em>X</em><sub>pre</sub>"),
+    ("X_pre", "<em>X</em><sub>pre</sub>"),
     ("SD_IR,high²", "SD<sub>IR,high</sub>²"),
     ("SD_IR,low²", "SD<sub>IR,low</sub>²"),
     ("SD_IR,max", "SD<sub>IR,max</sub>"),
@@ -201,9 +209,14 @@ def md_to_html(md_text: str) -> str:
                 out.append(tbl_html)
             continue
 
-        # Display equation (prefixed with "> ")
+        # Display equation (prefixed with "> "), optionally ending with "(1)".."(9)"
         if stripped.startswith("> "):
-            out.append(f'<p class="eq">{inline_fmt(stripped[2:].strip())}</p>')
+            eq_txt = stripped[2:].strip()
+            m_eq = re.match(r"^(.*?)\s+\((\d+)\)$", eq_txt)
+            if m_eq:
+                out.append(f'<div class="eq-row"><span>{inline_fmt(m_eq.group(1))}</span><span class="eq-num">({m_eq.group(2)})</span></div>')
+            else:
+                out.append(f'<p class="eq">{inline_fmt(eq_txt)}</p>')
             i += 1
             continue
 

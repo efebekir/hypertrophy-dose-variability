@@ -120,10 +120,10 @@ fit_r_meta_mod <- function(df, metric, mods_formula, param_idx = 1, rho = 0.6) {
   )
 }
 
-fit_r_ancova <- function(df, post_col, pre_col, rho = 0.6) {
+fit_r_ancova <- function(df, post_col, pre_col, r_val, rho = 0.6) {
   df$obs_id <- seq_len(nrow(df))
   df$x_pre <- df[[pre_col]]
-  V <- build_V_coherent(df, post_col, rho = rho)
+  V <- (1.0 - r_val^4) * build_V_coherent(df, post_col, rho = rho)
   mod <- fit_rma_safe(df[[post_col]], V, ~ 1 | study_id / obs_id, df, mods = ~ x_pre)
   ct <- coef_test(mod, vcov = "CR2", cluster = df$study_id)
   list(
@@ -205,6 +205,10 @@ fit_r_fe_mv <- function(arms_csv, dose_col, dose_scale) {
 p_c <- read.csv("results/tables/pelland_contrasts.csv", check.names = FALSE, colClasses = c(study_id = "character"))
 r_c <- read.csv("results/tables/robinson_contrasts.csv", check.names = FALSE, colClasses = c(study_id = "character"))
 h2_df <- read.csv("results/tables/robinson_h2_direct_pairs.csv", check.names = FALSE, colClasses = c(study_id = "character"))
+h2_02_df <- read.csv("results/tables/robinson_h2_0_2_pairs.csv", check.names = FALSE, colClasses = c(study_id = "character"))
+py_sum <- fromJSON("results/summary.json")
+p_r_emp <- as.numeric(py_sum$meta$pelland_r_emp)
+r_r_emp <- as.numeric(py_sum$meta$robinson_r_emp)
 
 out <- list(
   primary = list(pelland = list(), robinson = list()),
@@ -226,17 +230,23 @@ out$additional$pelland_log2_dose_d_lnVR <- fit_r_meta_mod(p_c, "d_lnVR", ~ 0 + l
 out$additional$pelland_log2_dose_d_lnCVR <- fit_r_meta_mod(p_c, "d_lnCVR", ~ 0 + log2_ratio, 1)
 out$additional$robinson_h2_direct_d_lnVR <- fit_r_meta(h2_df, "d_lnVR")
 out$additional$robinson_h2_direct_d_lnCVR <- fit_r_meta(h2_df, "d_lnCVR")
+out$additional$robinson_h2_0_2_d_lnVR <- fit_r_meta(h2_02_df, "d_lnVR")
+out$additional$robinson_h2_0_2_d_lnCVR <- fit_r_meta(h2_02_df, "d_lnCVR")
 
 r12 <- r_c[r_c$n_high >= 12 & r_c$n_low >= 12, ]
 r_lt12 <- r_c[r_c$n_high < 12 | r_c$n_low < 12, ]
 out$additional$robinson_n_ge_12_d_lnVR <- fit_r_meta(r12, "d_lnVR")
 out$additional$robinson_n_ge_12_d_lnCVR <- fit_r_meta(r12, "d_lnCVR")
 
-# ANCOVA models
-out$ancova$pelland_overall_lnVR <- fit_r_ancova(p_c, "lnVR_post", "lnVR_pre")
-out$ancova$robinson_overall_lnVR <- fit_r_ancova(r_c, "lnVR_post", "lnVR_pre")
-out$ancova$robinson_n_ge_12_lnVR <- fit_r_ancova(r12, "lnVR_post", "lnVR_pre")
-out$ancova$robinson_n_lt_12_lnVR <- fit_r_ancova(r_lt12, "lnVR_post", "lnVR_pre")
+# Conditional ANCOVA models (V_cond = (1 - r^4) * S_post) for both lnVR and lnCVR
+out$ancova$pelland_overall_lnVR <- fit_r_ancova(p_c, "lnVR_post", "lnVR_pre", p_r_emp)
+out$ancova$pelland_overall_lnCVR <- fit_r_ancova(p_c, "lnCVR_post", "lnCVR_pre", p_r_emp)
+out$ancova$robinson_overall_lnVR <- fit_r_ancova(r_c, "lnVR_post", "lnVR_pre", r_r_emp)
+out$ancova$robinson_overall_lnCVR <- fit_r_ancova(r_c, "lnCVR_post", "lnCVR_pre", r_r_emp)
+out$ancova$robinson_n_ge_12_lnVR <- fit_r_ancova(r12, "lnVR_post", "lnVR_pre", r_r_emp)
+out$ancova$robinson_n_ge_12_lnCVR <- fit_r_ancova(r12, "lnCVR_post", "lnCVR_pre", r_r_emp)
+out$ancova$robinson_n_lt_12_lnVR <- fit_r_ancova(r_lt12, "lnVR_post", "lnVR_pre", r_r_emp)
+out$ancova$robinson_n_lt_12_lnCVR <- fit_r_ancova(r_lt12, "lnCVR_post", "lnCVR_pre", r_r_emp)
 
 # 3-level lab-clustered models
 out$lab_clustered_3level$overall_d_lnVR <- fit_r_3level_lab(r_c, "d_lnVR")
@@ -255,7 +265,7 @@ out$mean_variance_regression$pelland_per_10sets <- fit_r_fe_mv("results/tables/p
 out$mean_variance_regression$robinson_per_3rir <- fit_r_fe_mv("results/tables/robinson_arms.csv", "avg.rir", -3.0)
 
 write_json(out, "results/r_crosscheck.json", auto_unbox = TRUE, pretty = TRUE, digits = 10)
-cat("=== R METAFOR + CLUBSANDWICH CROSS-CHECK COMPLETE (28 REML+CR2 + 2 FE-CR2 models) ===\n")
+cat("=== R METAFOR + CLUBSANDWICH CROSS-CHECK COMPLETE (34 REML+CR2 + 2 FE-CR2 models) ===\n")
 for (ds in c("pelland", "robinson")) {
   for (m in c("d_lnVR", "d_lnCVR", "d_lnRR")) {
     r <- out$primary[[ds]][[m]]

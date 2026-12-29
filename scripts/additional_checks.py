@@ -72,6 +72,7 @@ def build_per_study_summary(df_c: pd.DataFrame, is_robinson: bool) -> list[dict[
         st_str = str(st)
         entry: dict[str, Any] = {
             "study_id": st_str,
+            "lab_id": str(g["lab_id"].iloc[0]),
             "study_label": str(g["study_label"].iloc[0]),
             "k": int(len(g)),
             "n_min": int(min(g["n_high"].min(), g["n_low"].min())),
@@ -107,8 +108,8 @@ def run_egger(df_c: pd.DataFrame, metric: str) -> dict[str, Any]:
 
 
 def main() -> None:
-    p_act, _, _, _, _ = load_pelland()
-    r_act, _, _, _ = load_robinson()
+    p_act, _, p_r_emp, _, _ = load_pelland()
+    r_act, r_r_emp, _, _ = load_robinson()
     p_c, _ = build_common_ref_contrasts(p_act, "sets.week.fractional", True, "design")
     r_c, _ = build_common_ref_contrasts(r_act, "avg.rir", False, "within.between.design")
 
@@ -119,7 +120,9 @@ def main() -> None:
         "egger_uncoupled_d_lnVR": {},
         "egger_uncoupled_post": {},
         "egger_robinson_excl_n3": {},
+        "egger_robinson_excl_upo": {},
         "ancova_subgroups": {},
+        "ancova_r_grid": {"pelland": {}, "robinson": {}},
         "sample_size_sweep": {"pelland": [], "robinson": []},
         "large_trial_subsets": {},
         "robinson_n_ge_12_diagnostics": {},
@@ -147,6 +150,9 @@ def main() -> None:
     r_no_n3 = r_c[(r_c["n_high"] > 3) & (r_c["n_low"] > 3)]
     out["egger_robinson_excl_n3"]["d_lnVR"] = run_egger(r_no_n3, "d_lnVR")
     out["egger_robinson_excl_n3"]["d_lnCVR"] = run_egger(r_no_n3, "d_lnCVR")
+    r_no_upo = r_c[~r_c["study_id"].astype(str).isin(UPO_LAB_STUDY_IDS)]
+    out["egger_robinson_excl_upo"]["d_lnVR"] = run_egger(r_no_upo, "d_lnVR")
+    out["egger_robinson_excl_upo"]["d_lnCVR"] = run_egger(r_no_upo, "d_lnCVR")
 
     # Full sample-size threshold sweep (both arms n >= thresh)
     for ds, df_c in [("pelland", p_c), ("robinson", r_c)]:
@@ -173,13 +179,24 @@ def main() -> None:
     r12 = r_c[(r_c["n_high"] >= 12) & (r_c["n_low"] >= 12)]
     r_lt12 = r_c[(r_c["n_high"] < 12) | (r_c["n_low"] < 12)]
 
-    out["ancova_subgroups"]["pelland_overall_lnVR"] = fit_ancova(p_c, "lnVR_post", "lnVR_pre")
-    out["ancova_subgroups"]["robinson_overall_lnVR"] = fit_ancova(r_c, "lnVR_post", "lnVR_pre")
-    out["ancova_subgroups"]["robinson_n_ge_12_lnVR"] = fit_ancova(r12, "lnVR_post", "lnVR_pre")
-    out["ancova_subgroups"]["robinson_n_lt_12_lnVR"] = fit_ancova(r_lt12, "lnVR_post", "lnVR_pre")
-    out["ancova_subgroups"]["robinson_overall_lnCVR"] = fit_ancova(r_c, "lnCVR_post", "lnCVR_pre")
-    out["ancova_subgroups"]["robinson_n_ge_12_lnCVR"] = fit_ancova(r12, "lnCVR_post", "lnCVR_pre")
-    out["ancova_subgroups"]["robinson_n_lt_12_lnCVR"] = fit_ancova(r_lt12, "lnCVR_post", "lnCVR_pre")
+    out["ancova_subgroups"]["pelland_overall_lnVR"] = fit_ancova(p_c, "lnVR_post", "lnVR_pre", r_val=p_r_emp)
+    out["ancova_subgroups"]["pelland_overall_lnCVR"] = fit_ancova(p_c, "lnCVR_post", "lnCVR_pre", r_val=p_r_emp)
+    out["ancova_subgroups"]["robinson_overall_lnVR"] = fit_ancova(r_c, "lnVR_post", "lnVR_pre", r_val=r_r_emp)
+    out["ancova_subgroups"]["robinson_n_ge_12_lnVR"] = fit_ancova(r12, "lnVR_post", "lnVR_pre", r_val=r_r_emp)
+    out["ancova_subgroups"]["robinson_n_lt_12_lnVR"] = fit_ancova(r_lt12, "lnVR_post", "lnVR_pre", r_val=r_r_emp)
+    out["ancova_subgroups"]["robinson_overall_lnCVR"] = fit_ancova(r_c, "lnCVR_post", "lnCVR_pre", r_val=r_r_emp)
+    out["ancova_subgroups"]["robinson_n_ge_12_lnCVR"] = fit_ancova(r12, "lnCVR_post", "lnCVR_pre", r_val=r_r_emp)
+    out["ancova_subgroups"]["robinson_n_lt_12_lnCVR"] = fit_ancova(r_lt12, "lnCVR_post", "lnCVR_pre", r_val=r_r_emp)
+
+    for rv in [0.50, 0.70, 0.85, 0.95]:
+        out["ancova_r_grid"]["pelland"][f"{rv:.2f}"] = {
+            "lnVR": fit_ancova(p_c, "lnVR_post", "lnVR_pre", r_val=rv),
+            "lnCVR": fit_ancova(p_c, "lnCVR_post", "lnCVR_pre", r_val=rv),
+        }
+        out["ancova_r_grid"]["robinson"][f"{rv:.2f}"] = {
+            "lnVR": fit_ancova(r_c, "lnVR_post", "lnVR_pre", r_val=rv),
+            "lnCVR": fit_ancova(r_c, "lnCVR_post", "lnCVR_pre", r_val=rv),
+        }
 
     loso_vr, loso_cvr = [], []
     for st in r12["study_id"].unique():

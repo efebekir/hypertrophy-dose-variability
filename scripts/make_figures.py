@@ -65,7 +65,7 @@ def make_fig1(summary: dict) -> None:
         J = summary["primary"][ds]["d_lnCVR"]["J"]
         k = summary["primary"][ds]["d_lnCVR"]["k"]
         ax.set_title(f"{title}\n(J = {J} studies, k = {k} contrasts)")
-        ax.set_xlabel("Log Ratio (Higher Dose vs. Lower Dose, CR2 95% CI)")
+        ax.set_xlabel("Log Ratio (CR2 95% CI)\n← Narrower at higher dose  |  Wider at higher dose →")
         ax.set_xlim(-0.28, 0.52)
         ax.grid(axis="x", alpha=0.25)
 
@@ -148,18 +148,20 @@ def make_fig2(summary: dict) -> None:
     ax2.axhline(0, color="black", linestyle="--", linewidth=1)
     for status, color, marker in [("trained", "#1565c0", "o"), ("untrained", "#78909c", "^")]:
         sub = arms[arms["train.status"].str.lower() == status]
-        ax2.scatter(sub["sets.week.fractional"], sub["lnCVR_paired"], alpha=0.45, s=28, color=color, marker=marker)
+        ax2.scatter(sub["sets.week.fractional"], sub["lnCVR_paired"], alpha=0.45, s=28, color=color, marker=marker, label=status.capitalize())
 
     _plot_bucket_curve(ax2, buckets, bucket_x, "lnCVR", transform_pct=False, label="Bucket pooled lnCVR (95% CI)")
-    ax2.text(2.7, 0.36, "Low\n(≤5)", ha="center", fontsize=8.5, color="#455a64")
-    ax2.text(11.5, 0.36, "Moderate\n(6–15)", ha="center", fontsize=8.5, color="#455a64")
-    ax2.text(31.0, 0.36, "High-Volume Zone (≥18 sets/wk)", ha="center", fontsize=8.5, color="#e65100", fontweight="bold")
+    ax2.text(2.7, 0.44, "Low\n(≤5)", ha="center", fontsize=8.5, color="#455a64")
+    ax2.text(11.5, 0.44, "Moderate\n(6–15)", ha="center", fontsize=8.5, color="#455a64")
+    ax2.text(31.0, 0.44, "High-Volume Zone (≥18 sets/wk)", ha="center", fontsize=8.5, color="#e65100", fontweight="bold")
     ax2.set_xlabel("Fractional Weekly Sets per Muscle Group")
     ax2.set_ylabel("Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_title("B. Weekly Set Volume vs. Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_xlim(0, 47)
-    ax2.set_ylim(-0.45, 0.45)
-    ax2.legend(loc="lower right", frameon=True, fontsize=8.0)
+    y_lo2 = min(-0.68, float(arms["lnCVR_paired"].min()) - 0.06)
+    y_hi2 = max(0.55, float(arms["lnCVR_paired"].max()) + 0.08)
+    ax2.set_ylim(y_lo2, y_hi2)
+    ax2.legend(loc="lower right", frameon=True, fontsize=7.8, ncol=2)
     ax2.grid(alpha=0.2)
 
     plt.tight_layout()
@@ -195,20 +197,21 @@ def make_fig3(summary: dict) -> None:
     ax2.axhline(0, color="black", linestyle="--", linewidth=1)
     for status, color, marker in [("trained", "#d95f02", "o"), ("untrained", "#78909c", "^")]:
         sub = arms[arms["train.status"].str.lower() == status]
-        ax2.scatter(sub["avg.rir"], sub["lnCVR_paired"], alpha=0.45, s=28, color=color, marker=marker)
+        ax2.scatter(sub["avg.rir"], sub["lnCVR_paired"], alpha=0.45, s=28, color=color, marker=marker, label=status.capitalize())
 
     _plot_bucket_curve(ax2, buckets, bucket_x, "lnCVR", transform_pct=False, label="Bucket pooled lnCVR (95% CI)")
     lo_min = min(b["lnCVR"]["ci_low"] for b in buckets if np.isfinite(b["lnCVR"]["ci_low"]))
-    y_lo = min(-0.55, lo_min - 0.08)
-    ax2.text(0.5, 0.37, "Fatigue\n(0–1 RIR)", ha="center", fontsize=8.2, color="#b71c1c", fontweight="bold")
-    ax2.text(3.4, 0.37, "Moderate\n(2–5 RIR)", ha="center", fontsize=8.2, color="#455a64")
-    ax2.text(12.5, 0.37, "Far from Failure (>5 RIR)", ha="center", fontsize=8.2, color="#455a64")
+    y_lo = min(-0.95, lo_min - 0.08, float(arms["lnCVR_paired"].min()) - 0.08)
+    y_hi = max(0.62, float(arms["lnCVR_paired"].max()) + 0.12)
+    ax2.text(0.5, y_hi - 0.16, "Fatigue\n(0–1 RIR)", ha="center", fontsize=8.2, color="#b71c1c", fontweight="bold")
+    ax2.text(3.4, y_hi - 0.16, "Moderate\n(2–5 RIR)", ha="center", fontsize=8.2, color="#455a64")
+    ax2.text(12.5, y_hi - 0.12, "Far from Failure (>5 RIR)", ha="center", fontsize=8.2, color="#455a64")
     ax2.set_xlabel("Average Repetitions in Reserve (RIR) — Lower = Closer to Failure")
     ax2.set_ylabel("Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_title("B. Proximity to Failure (RIR) vs. Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_xlim(-0.8, 22)
-    ax2.set_ylim(y_lo, 0.50)
-    ax2.legend(loc="lower right", frameon=True, fontsize=8.0)
+    ax2.set_ylim(y_lo, y_hi)
+    ax2.legend(loc="lower right", frameon=True, fontsize=7.8, ncol=2)
     ax2.grid(alpha=0.2)
 
     plt.tight_layout()
@@ -280,11 +283,14 @@ def make_fig5(summary: dict, add: dict) -> None:
 
         # Divider between n >= 12 and n < 12
         n12_idx = [i for i, r in enumerate(rows) if r["n_min"] >= 12]
+        x_lim = (-1.15, 0.90) if ds == "pelland" else (-1.35, 0.98)
         if n12_idx and len(n12_idx) < len(rows):
             div_y = y_pos[n12_idx[-1]] - 0.5
             ax.axhline(div_y, color="#546e7a", linestyle=":", linewidth=1.1)
-            ax.text(0.82, div_y + 0.15, "n ≥ 12 per arm ↑", ha="right", va="bottom", fontsize=7.8, color="#37474f")
-            ax.text(0.82, div_y - 0.18, "n < 12 per arm ↓", ha="right", va="top", fontsize=7.8, color="#37474f")
+            ax.text(x_lim[1] - 0.03, div_y + 0.16, "n ≥ 12 per arm ↑", ha="right", va="bottom", fontsize=7.6, color="#37474f",
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85))
+            ax.text(x_lim[1] - 0.03, div_y - 0.16, "n < 12 per arm ↓", ha="right", va="top", fontsize=7.6, color="#37474f",
+                    bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85))
 
         upo_labeled = False
         other_labeled = False
@@ -307,19 +313,33 @@ def make_fig5(summary: dict, add: dict) -> None:
                 elinewidth=1.3, capsize=2.5, markersize=5.2, label=lbl,
             )
 
-        display_fixes = {
-            "Parjea Blanco (2017)": "Pareja-Blanco (2017)",
-            "Pareja Blanco (2020)": "Pareja-Blanco (2020)",
-            "Almedia Bergamasco (2022)": "Almeida Bergamasco (2022)",
-        }
-        labels = [f"{display_fixes.get(r['study_label'], r['study_label'])} (n≥{r['n_min']})" for r in rows]
+        def _fmt_label(r: dict) -> str:
+            sid = str(r["study_id"])
+            lbl = str(r["study_label"]).strip()
+            if ds == "robinson" and sid == "3":
+                return f"Pareja-Blanco (2020, squat) (n≥{r['n_min']})"
+            if ds == "robinson" and sid == "5":
+                return f"Pareja-Blanco (2020, bench) (n≥{r['n_min']})"
+            fixes = {
+                "Parjea Blanco (2017)": "Pareja-Blanco (2017)",
+                "Almedia Bergamasco (2022)": "Almeida Bergamasco (2022)",
+            }
+            lbl = fixes.get(lbl, lbl)
+            # Harmonize Pelland "Author 2019" -> "Author (2019)"
+            if "(" not in lbl:
+                parts = lbl.rsplit(" ", 1)
+                if len(parts) == 2 and parts[1].isdigit() and len(parts[1]) == 4:
+                    lbl = f"{parts[0]} ({parts[1]})"
+            return f"{lbl} (n≥{r['n_min']})"
+
+        labels = [_fmt_label(r) for r in rows]
         ax.set_yticks(y_pos)
-        ax.set_yticklabels(labels, fontsize=7.8)
+        ax.set_yticklabels(labels, fontsize=7.6)
         ax.set_xlabel("Study-Level Baseline-Adjusted ΔlnCVR (95% CI)")
         ax.set_title(title)
-        ax.set_xlim(-1.10, 0.88)
+        ax.set_xlim(*x_lim)
         ax.grid(axis="x", alpha=0.2)
-        ax.legend(loc="lower left", frameon=True, fontsize=7.8)
+        ax.legend(loc="lower left" if ds == "pelland" else "upper left", frameon=True, fontsize=7.5)
 
     fig.suptitle("Per-Study Baseline-Adjusted ΔlnCVR Sorted by Minimum Arm Sample Size", fontsize=12.5, fontweight="bold", y=1.01)
     plt.tight_layout()

@@ -11,8 +11,11 @@ import pandas as pd
 from run_analysis import (
     build_common_ref_contrasts,
     build_sampling_blocks,
+    classify_outcome_dim,
     fit_clustered_meta,
     implied_excess_sd_ir_pct,
+    load_pelland,
+    load_robinson,
     min_sampling_eigenvalue,
 )
 
@@ -47,12 +50,18 @@ def make_two_arm_df(
 
 
 def test_textbook_and_unilateral_rescaling() -> None:
-    # Verified paired contralateral arms (equal n, is_paired_study=True) DO scale with r_limb
+    # Verified paired contralateral arms (equal n, is_paired_study=True) DO scale with exact cross-limb term
     df_p = make_two_arm_df(12, 20.0, 4.0, 22.0, 4.8, 12, 20.0, 4.0, 21.0, 4.2, r=0.90, design="within", is_paired=True)
     c0, _ = build_common_ref_contrasts(df_p, "dose", True, "design", r_override=0.90, r_limb=0.0)
     c7, _ = build_common_ref_contrasts(df_p, "dose", True, "design", r_override=0.90, r_limb=0.70)
     assert np.isclose(c7["v_d_lnVR"].iloc[0] / c0["v_d_lnVR"].iloc[0], 1.0 - 0.70 ** 2, atol=1e-12)
     assert np.isclose(c7["v_lo_d_lnVR"].iloc[0] / c0["v_lo_d_lnVR"].iloc[0], 1.0 - 0.70 ** 2, atol=1e-12)
+
+    # Exact cross-limb mean term: CV1^2/n + CV2^2/n - 2*r_limb*CV1*CV2/n
+    cv1, cv2 = 4.8 / 22.0, 4.2 / 21.0
+    exp_m_post = (cv1 ** 2 + cv2 ** 2 - 2.0 * 0.70 * cv1 * cv2) / 12.0
+    got_m_post = c7["v_lnCVR_post"].iloc[0] - c7["v_lnVR_post"].iloc[0]
+    assert np.isclose(got_m_post, exp_m_post, atol=1e-12)
 
     # Unpaired / unequal-n arms MUST NOT scale with r_limb even if design='within'
     df_u = make_two_arm_df(15, 20.0, 4.0, 22.0, 4.8, 12, 20.0, 4.0, 21.0, 4.2, r=0.90, design="within", is_paired=False)
@@ -60,6 +69,28 @@ def test_textbook_and_unilateral_rescaling() -> None:
     u7, _ = build_common_ref_contrasts(df_u, "dose", True, "design", r_override=0.90, r_limb=0.70)
     assert np.isclose(u7["v_d_lnVR"].iloc[0], u0["v_d_lnVR"].iloc[0], atol=1e-12)
     print("[PASS] test_textbook_and_unilateral_rescaling")
+
+
+def test_delta_sd_filters_and_outcome_dim() -> None:
+    p_act, _, _, _, _ = load_pelland()
+    r_act, _, _, _ = load_robinson()
+    # Corrupted delta.sd / delta.mean rows must be excluded from ri_raw and delta_sd_rec
+    assert p_act.loc[(p_act["raw_study_id"] == "1") & (p_act["measure"] == "Biceps MT") & (p_act["group"] == 2), "ri_raw"].isna().all()
+    assert r_act.loc[(r_act["study_id"] == "8") & (r_act["group"] == 20), "ri_raw"].isna().all()
+    assert r_act.loc[r_act["study_id"] == "14", "ri_raw"].isna().all()
+    assert r_act.loc[r_act["study_id"] == "21", "ri_raw"].isna().all()
+    assert r_act.loc[(r_act["study_id"] == "19") & (r_act["measure"].str.contains("Type 2")), "ri_raw"].isna().all()
+    assert p_act.loc[(p_act["raw_study_id"] == "67") & (p_act["measure"].str.contains("Type II")) & (p_act["group"] == 1), "ri_raw"].isna().all()
+
+    # Explicit outcome dimensionality mapping
+    assert classify_outcome_dim("Rectus Femoris Circumference (Ultrasound)", True) == "1D_thickness"
+    assert classify_outcome_dim("Pectoralis Major (B-mode US)", True) == "1D_thickness"
+    try:
+        classify_outcome_dim("Unknown Mystery Metric", True)
+        raise AssertionError("Expected ValueError for unmapped outcome dimensionality")
+    except ValueError:
+        pass
+    print("[PASS] test_delta_sd_filters_and_outcome_dim")
 
 
 def test_coherent_sampling_covariance_and_pd() -> None:
@@ -77,8 +108,8 @@ def test_coherent_sampling_covariance_and_pd() -> None:
     assert np.isclose(S[0, 3], 0.6, atol=1e-12)   # cross-measure shared-ref-only: rho*v_lo
     assert np.isclose(S[0, 4], 0.0, atol=1e-12)   # disjoint arms: 0
 
-    # Strict PD across all rho in [0.0, 0.9] on BOTH real contrast CSVs (no clamping)
-    for csv_name in ["pelland_contrasts.csv", "robinson_contrasts.csv"]:
+    # Strict PD across all rho in [0.0, 0.9] on all contrast CSVs including H2 spanning trees (no clamping)
+    for csv_name in ["pelland_contrasts.csv", "robinson_contrasts.csv", "robinson_h2_direct_pairs.csv", "robinson_h2_0_2_pairs.csv"]:
         df = pd.read_csv(ROOT / "results/tables" / csv_name, dtype={"study_id": str})
         for rho in [0.0, 0.2, 0.4, 0.6, 0.8, 0.9]:
             for metric in ["d_lnVR", "d_lnCVR"]:
@@ -97,12 +128,20 @@ def test_factorial_strata_and_pairing_audit() -> None:
     p_c = pd.read_csv(ROOT / "results/tables/pelland_contrasts.csv", dtype={"study_id": str})
     r_c = pd.read_csv(ROOT / "results/tables/robinson_contrasts.csv", dtype={"study_id": str})
 
-    # Longo 2022 merged into single paper cluster (J=19 unique papers in Pelland)
+    # Longo 2022 merged into single paper cluster (J=19 unique papers in Pelland), mixed design, paired within stratum
     assert p_c["study_id"].nunique() == 19, f"Expected Pelland J=19, got {p_c['study_id'].nunique()}"
     assert "2_3" in set(p_c["study_id"])
+    assert (p_c.loc[p_c["study_id"] == "2_3", "design"] == "mixed").all()
+    assert bool(p_c.loc[p_c["study_id"] == "2_3", "is_paired_limbs"].all())
     # Barcelos 2018 and Van Vossel 2023 must NOT apply r_limb scaling
     assert not bool(p_c.loc[p_c["study_id"] == "38", "is_paired_limbs"].any())
     assert not bool(p_c.loc[p_c["study_id"] == "67", "is_paired_limbs"].any())
+
+    # Retained 6 tied-reference contrasts in Robinson (Da Silva=5, Sampson=1 -> k=77)
+    assert len(r_c) == 77, f"Expected Robinson k=77 with tied refs, got {len(r_c)}"
+    assert r_c["lab_id"].nunique() == 17, f"Expected J_lab=17 overall, got {r_c['lab_id'].nunique()}"
+    r12 = r_c[(r_c["n_high"] >= 12) & (r_c["n_low"] >= 12)]
+    assert r12["lab_id"].nunique() == 4, f"Expected J_lab=4 in n>=12, got {r12['lab_id'].nunique()}"
 
     # Rissanen 2022 (study_id=17): strictly within-sex (no large baseline mean gaps)
     riss = r_c[r_c["study_id"] == "17"]
@@ -135,6 +174,7 @@ def test_cr2_and_satterthwaite_df() -> None:
     v2 = np.full(J1 + J2, 0.02)
     X2 = np.column_stack([np.ones(J1 + J2), np.r_[np.ones(J1), np.zeros(J2)]])
     res2 = fit_clustered_meta(y2, v2, np.arange(J1 + J2), X=X2, param_index=1)
+    assert res2["pi_low"] is None and res2["pi_high"] is None, "Slope models must suppress prediction intervals"
     exp_ws = (1 / J1 + 1 / J2) ** 2 / ((1 / J1) ** 2 / (J1 - 1) + (1 / J2) ** 2 / (J2 - 1))
     assert np.isclose(res2["df_satt"], exp_ws, atol=0.05)
     print(f"[PASS] test_cr2_and_satterthwaite_df (balanced={res['df_satt']:.2f}, binary={res2['df_satt']:.2f} vs {exp_ws:.2f})")
@@ -173,21 +213,30 @@ def test_python_vs_r_crosscheck() -> None:
         for m in ["lnVR_post", "lnCVR_post", "d_lnVR", "d_lnCVR", "d_lnRR"]:
             check_pair(f"primary.{ds}.{m}", py["primary"][ds][m], rr["primary"][ds][m])
 
-    # 6 additional models (log2, H2 direct both outcomes, Robinson n>=12 both outcomes)
+    # 8 additional models (log2, H2 direct 0-1 & 0-2 both outcomes, Robinson n>=12 both outcomes)
     for name, p_res in [
         ("pelland_log2_dose_d_lnVR", py["dose_origin_regression"]["pelland_d_lnVR_per_doubling"]),
         ("pelland_log2_dose_d_lnCVR", py["dose_origin_regression"]["pelland_d_lnCVR_per_doubling"]),
         ("robinson_h2_direct_d_lnVR", py["hypotheses_d_lnVR"]["H2_rir_fatigue_direct_0_1_vs_2_5"]),
         ("robinson_h2_direct_d_lnCVR", py["hypotheses"]["H2_rir_fatigue_direct_0_1_vs_2_5"]),
+        ("robinson_h2_0_2_d_lnVR", py["hypotheses_d_lnVR"]["H2_rir_fatigue_0_2_vs_gt2_5"]),
+        ("robinson_h2_0_2_d_lnCVR", py["hypotheses"]["H2_rir_fatigue_0_2_vs_gt2_5"]),
         ("robinson_n_ge_12_d_lnVR", add["large_trial_subsets"]["robinson_n_ge_12_d_lnVR"]),
         ("robinson_n_ge_12_d_lnCVR", add["large_trial_subsets"]["robinson_n_ge_12_d_lnCVR"]),
     ]:
         check_pair(f"additional.{name}", p_res, rr["additional"][name])
 
-    # 4 ANCOVA models (intercept & baseline slope)
-    for k in ["pelland_overall_lnVR", "robinson_overall_lnVR", "robinson_n_ge_12_lnVR", "robinson_n_lt_12_lnVR"]:
+    # 8 conditional ANCOVA models (intercept & baseline slope; both lnVR and lnCVR)
+    for k in [
+        "pelland_overall_lnVR", "pelland_overall_lnCVR",
+        "robinson_overall_lnVR", "robinson_overall_lnCVR",
+        "robinson_n_ge_12_lnVR", "robinson_n_ge_12_lnCVR",
+        "robinson_n_lt_12_lnVR", "robinson_n_lt_12_lnCVR",
+    ]:
         check_pair(f"ancova.{k}.icpt", add["ancova_subgroups"][k]["intercept"], rr["ancova"][k]["intercept"])
         check_pair(f"ancova.{k}.beta_pre", add["ancova_subgroups"][k]["beta_pre"], rr["ancova"][k]["beta_pre"])
+        if k.endswith("_lnCVR"):
+            assert "implied_r_eff" not in add["ancova_subgroups"][k], f"Unexpected implied_r_eff in {k}"
 
     # 4 3-level lab-clustered models
     for k in ["overall_d_lnVR", "overall_d_lnCVR", "n_ge_12_d_lnVR", "n_ge_12_d_lnCVR"]:
@@ -205,19 +254,20 @@ def test_python_vs_r_crosscheck() -> None:
 
     assert py["meta"]["study_overlap_count"] == 0, "Expected 0 study overlap"
     print(
-        f"[PASS] test_python_vs_r_crosscheck (28 REML+CR2 + 4 FE-CR2 params match metafor+clubSandwich! "
+        f"[PASS] test_python_vs_r_crosscheck (34 REML+CR2 + 4 FE-CR2 params match metafor+clubSandwich! "
         f"max |Δest|={max_est_diff:.2e}, |Δse|={max_se_diff:.2e}, |Δdf|={max_df_diff:.3f})"
     )
 
 
 def main() -> None:
     test_textbook_and_unilateral_rescaling()
+    test_delta_sd_filters_and_outcome_dim()
     test_coherent_sampling_covariance_and_pd()
     test_factorial_strata_and_pairing_audit()
     test_cr2_and_satterthwaite_df()
     test_excess_sd_ir()
     test_python_vs_r_crosscheck()
-    print("\nALL VERIFICATION & R CROSS-CHECK TESTS PASSED (6/6).")
+    print("\nALL VERIFICATION & R CROSS-CHECK TESTS PASSED (7/7).")
 
 
 if __name__ == "__main__":
