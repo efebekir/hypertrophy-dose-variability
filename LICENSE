@@ -26,6 +26,6 @@ Licensed under Creative Commons Attribution 4.0 International (CC-BY 4.0):
 https://creativecommons.org/licenses/by/4.0/
 
 --- Raw Datasets ---
-Raw datasets from Pelland et al. (2025; osf.io/6z3xu) and Robinson et al.
+Raw datasets from Pelland et al. (2026; osf.io/6z3xu) and Robinson et al.
 (2024; osf.io/7knsj) are not redistributed in this repository; fetch them
 directly from their official OSF repositories via scripts/fetch_data.py.

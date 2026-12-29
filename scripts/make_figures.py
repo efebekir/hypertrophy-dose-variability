@@ -1,4 +1,4 @@
-"""Generate 5 publication-grade figures from results/summary.json, additional_checks.json, and results/tables/*.csv."""
+"""Generate manuscript figures in results/figures/."""
 
 from __future__ import annotations
 
@@ -77,6 +77,47 @@ def make_fig1(summary: dict) -> None:
     plt.close(fig)
 
 
+def _plot_bucket_curve(ax, buckets, bucket_x, key, transform_pct=False, label="Bucket pooled (95% CI)"):
+    bx, by, blo, bhi, dfs = [], [], [], [], []
+    for b in buckets:
+        r = b[key]
+        if np.isfinite(r["est"]):
+            x = bucket_x[b["bucket"]]
+            if transform_pct:
+                y = (np.exp(r["est"]) - 1.0) * 100.0
+                lo = (np.exp(r["est"]) - np.exp(r["ci_low"])) * 100.0
+                hi = (np.exp(r["ci_high"]) - np.exp(r["est"])) * 100.0
+            else:
+                y = r["est"]
+                lo = r["est"] - r["ci_low"]
+                hi = r["ci_high"] - r["est"]
+            bx.append(x)
+            by.append(y)
+            blo.append(lo)
+            bhi.append(hi)
+            dfs.append(r["df_satt"])
+    ax.plot(bx, by, "-", color="black", linewidth=1.8, zorder=3)
+    labeled_ok = False
+    labeled_lowdf = False
+    for x, y, lo, hi, df in zip(bx, by, blo, bhi, dfs):
+        low_df = np.isfinite(df) and df < 4.0
+        lbl = None
+        if not low_df and not labeled_ok:
+            lbl = label
+            labeled_ok = True
+        elif low_df and not labeled_lowdf:
+            lbl = "Bucket df < 4 (unreliable)*"
+            labeled_lowdf = True
+        ax.errorbar(
+            x, y, yerr=[[lo], [hi]],
+            fmt="s", color="black", ecolor="black",
+            mfc="white" if low_df else "black", mew=1.5,
+            linewidth=1.8, capsize=4, markersize=6, label=lbl, zorder=4,
+        )
+        if low_df:
+            ax.text(x, y + hi + (0.45 if transform_pct else 0.025), "*", ha="center", va="bottom", fontsize=11, fontweight="bold", color="black")
+
+
 def make_fig2(summary: dict) -> None:
     arms = pd.read_csv(TABLES_DIR / "pelland_arms.csv")
 
@@ -96,19 +137,11 @@ def make_fig2(summary: dict) -> None:
         pct = (np.exp(sub["lnRR_paired"]) - 1.0) * 100.0
         ax1.scatter(sub["sets.week.fractional"], pct, alpha=0.45, s=28, color=color, marker=marker, label=status.capitalize())
 
-    bx, by, blo, bhi = [], [], [], []
-    for b in buckets:
-        r = b["lnRR"]
-        if np.isfinite(r["est"]):
-            bx.append(bucket_x[b["bucket"]])
-            by.append((np.exp(r["est"]) - 1.0) * 100.0)
-            blo.append((np.exp(r["est"]) - np.exp(r["ci_low"])) * 100.0)
-            bhi.append((np.exp(r["ci_high"]) - np.exp(r["est"])) * 100.0)
-    ax1.errorbar(bx, by, yerr=[blo, bhi], fmt="s-", color="black", linewidth=2, capsize=4, markersize=6, label="Bucket pooled mean (95% CI)")
+    _plot_bucket_curve(ax1, buckets, bucket_x, "lnRR", transform_pct=True, label="Bucket pooled mean (95% CI)")
     ax1.axhline(0, color="gray", linestyle="-", linewidth=0.8)
     ax1.set_ylabel("Mean Hypertrophy (% Δ)")
     ax1.set_title("A. Weekly Set Volume vs. Mean Hypertrophy")
-    ax1.legend(loc="upper left", frameon=True, fontsize=8.5)
+    ax1.legend(loc="upper left", frameon=True, fontsize=8.2)
     ax1.grid(alpha=0.2)
 
     # Bottom: Variability shift (lnCVR_paired)
@@ -117,15 +150,7 @@ def make_fig2(summary: dict) -> None:
         sub = arms[arms["train.status"].str.lower() == status]
         ax2.scatter(sub["sets.week.fractional"], sub["lnCVR_paired"], alpha=0.45, s=28, color=color, marker=marker)
 
-    bx, by, blo, bhi = [], [], [], []
-    for b in buckets:
-        r = b["lnCVR"]
-        if np.isfinite(r["est"]):
-            bx.append(bucket_x[b["bucket"]])
-            by.append(r["est"])
-            blo.append(r["est"] - r["ci_low"])
-            bhi.append(r["ci_high"] - r["est"])
-    ax2.errorbar(bx, by, yerr=[blo, bhi], fmt="s-", color="black", linewidth=2, capsize=4, markersize=6, label="Bucket pooled lnCVR (95% CI)")
+    _plot_bucket_curve(ax2, buckets, bucket_x, "lnCVR", transform_pct=False, label="Bucket pooled lnCVR (95% CI)")
     ax2.text(2.7, 0.36, "Low\n(≤5)", ha="center", fontsize=8.5, color="#455a64")
     ax2.text(11.5, 0.36, "Moderate\n(6–15)", ha="center", fontsize=8.5, color="#455a64")
     ax2.text(31.0, 0.36, "High-Volume Zone (≥18 sets/wk)", ha="center", fontsize=8.5, color="#e65100", fontweight="bold")
@@ -134,6 +159,7 @@ def make_fig2(summary: dict) -> None:
     ax2.set_title("B. Weekly Set Volume vs. Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_xlim(0, 47)
     ax2.set_ylim(-0.45, 0.45)
+    ax2.legend(loc="lower right", frameon=True, fontsize=8.0)
     ax2.grid(alpha=0.2)
 
     plt.tight_layout()
@@ -159,19 +185,11 @@ def make_fig3(summary: dict) -> None:
         pct = (np.exp(sub["lnRR_paired"]) - 1.0) * 100.0
         ax1.scatter(sub["avg.rir"], pct, alpha=0.45, s=28, color=color, marker=marker, label=status.capitalize())
 
-    bx, by, blo, bhi = [], [], [], []
-    for b in buckets:
-        r = b["lnRR"]
-        if np.isfinite(r["est"]):
-            bx.append(bucket_x[b["bucket"]])
-            by.append((np.exp(r["est"]) - 1.0) * 100.0)
-            blo.append((np.exp(r["est"]) - np.exp(r["ci_low"])) * 100.0)
-            bhi.append((np.exp(r["ci_high"]) - np.exp(r["est"])) * 100.0)
-    ax1.errorbar(bx, by, yerr=[blo, bhi], fmt="s-", color="black", linewidth=2, capsize=4, markersize=6, label="Bucket pooled mean (95% CI)")
+    _plot_bucket_curve(ax1, buckets, bucket_x, "lnRR", transform_pct=True, label="Bucket pooled mean (95% CI)")
     ax1.axhline(0, color="gray", linestyle="-", linewidth=0.8)
     ax1.set_ylabel("Mean Hypertrophy (% Δ)")
     ax1.set_title("A. Proximity to Failure (RIR) vs. Mean Hypertrophy")
-    ax1.legend(loc="upper right", frameon=True, fontsize=8.5)
+    ax1.legend(loc="upper right", frameon=True, fontsize=8.2)
     ax1.grid(alpha=0.2)
 
     ax2.axhline(0, color="black", linestyle="--", linewidth=1)
@@ -179,23 +197,18 @@ def make_fig3(summary: dict) -> None:
         sub = arms[arms["train.status"].str.lower() == status]
         ax2.scatter(sub["avg.rir"], sub["lnCVR_paired"], alpha=0.45, s=28, color=color, marker=marker)
 
-    bx, by, blo, bhi = [], [], [], []
-    for b in buckets:
-        r = b["lnCVR"]
-        if np.isfinite(r["est"]):
-            bx.append(bucket_x[b["bucket"]])
-            by.append(r["est"])
-            blo.append(r["est"] - r["ci_low"])
-            bhi.append(r["ci_high"] - r["est"])
-    ax2.errorbar(bx, by, yerr=[blo, bhi], fmt="s-", color="black", linewidth=2, capsize=4, markersize=6)
-    ax2.text(0.5, 0.36, "Fatigue\n(0–1 RIR)", ha="center", fontsize=8.2, color="#b71c1c", fontweight="bold")
-    ax2.text(3.4, 0.36, "Moderate\n(2–5 RIR)", ha="center", fontsize=8.2, color="#455a64")
-    ax2.text(12.5, 0.36, "Far from Failure (>5 RIR)", ha="center", fontsize=8.2, color="#455a64")
+    _plot_bucket_curve(ax2, buckets, bucket_x, "lnCVR", transform_pct=False, label="Bucket pooled lnCVR (95% CI)")
+    lo_min = min(b["lnCVR"]["ci_low"] for b in buckets if np.isfinite(b["lnCVR"]["ci_low"]))
+    y_lo = min(-0.55, lo_min - 0.08)
+    ax2.text(0.5, 0.37, "Fatigue\n(0–1 RIR)", ha="center", fontsize=8.2, color="#b71c1c", fontweight="bold")
+    ax2.text(3.4, 0.37, "Moderate\n(2–5 RIR)", ha="center", fontsize=8.2, color="#455a64")
+    ax2.text(12.5, 0.37, "Far from Failure (>5 RIR)", ha="center", fontsize=8.2, color="#455a64")
     ax2.set_xlabel("Average Repetitions in Reserve (RIR) — Lower = Closer to Failure")
     ax2.set_ylabel("Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_title("B. Proximity to Failure (RIR) vs. Pre-to-Post Variability Shift (lnCVR)")
     ax2.set_xlim(-0.8, 22)
-    ax2.set_ylim(-0.45, 0.45)
+    ax2.set_ylim(y_lo, 0.50)
+    ax2.legend(loc="lower right", frameon=True, fontsize=8.0)
     ax2.grid(alpha=0.2)
 
     plt.tight_layout()
@@ -239,7 +252,7 @@ def make_fig4(summary: dict) -> None:
         ax.set_yticklabels([r["spec"] for r in specs_cvr], fontsize=8.4)
         ax.set_xlabel("Baseline-Adjusted Log Ratio (CR2 95% CI)")
         ax.set_title(title)
-        ax.set_xlim(-0.30, 0.50)
+        ax.set_xlim(-0.32, 0.56)
         ax.grid(axis="x", alpha=0.2)
         ax.legend(loc="lower left", frameon=True, fontsize=8.0)
 
@@ -252,9 +265,11 @@ def make_fig4(summary: dict) -> None:
 def make_fig5(summary: dict, add: dict) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(13.8, 8.6))
 
+    p_J = summary["meta"]["pelland_J"]
+    r_J = summary["meta"]["robinson_J"]
     for ax, ds, title, base_col in [
-        (axes[0], "pelland", "A. Weekly Volume (Pelland; J = 20)", "#1f77b4"),
-        (axes[1], "robinson", "B. Proximity to Failure (Robinson; J = 26)", "#d95f02"),
+        (axes[0], "pelland", f"A. Weekly Volume (Pelland; J = {p_J})", "#1f77b4"),
+        (axes[1], "robinson", f"B. Proximity to Failure (Robinson; J = {r_J})", "#d95f02"),
     ]:
         rows = add["per_study_summary"][ds]
         y_pos = np.arange(len(rows))[::-1]

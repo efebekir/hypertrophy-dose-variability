@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import difflib
 import json
+import re
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,7 @@ SUMMARY_JSON = ROOT / "results/summary.json"
 
 SWEL_72H_VALUES = {"72", "≥72", ">=72", "72-120", "168"}
 VALID_DESIGNS = {"between", "within", "mixed"}
+UPO_LAB_STUDY_IDS = {"1", "3", "5", "24"}
 
 
 def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
@@ -54,51 +57,116 @@ def classify_outcome_dim(measure: str, whole_muscle: bool) -> str:
     return "1D_thickness"
 
 
-def _sym_sqrt(A: np.ndarray) -> np.ndarray:
-    vals, vecs = np.linalg.eigh(0.5 * (A + A.T))
-    vals = np.maximum(vals, 0.0)
-    return (vecs * np.sqrt(vals)) @ vecs.T
-
-
 def _sym_inv_sqrt(A: np.ndarray, tol: float = 1e-10) -> np.ndarray:
     vals, vecs = np.linalg.eigh(0.5 * (A + A.T))
     inv_sqrt = np.where(vals > tol, 1.0 / np.sqrt(np.maximum(vals, tol)), 0.0)
     return (vecs * inv_sqrt) @ vecs.T
 
 
+def _cr2_adjustment(V_b: np.ndarray, Xi: np.ndarray, M: np.ndarray) -> np.ndarray:
+    """Symmetric Bell-McCaffrey / Pustejovsky-Tipton CR2 matrix matching clubSandwich:::CR2."""
+    U_j = np.linalg.cholesky(0.5 * (V_b + V_b.T)).T  # upper-triangular, U_j.T @ U_j == V_b
+    P_jj = V_b - Xi @ M @ Xi.T
+    return U_j.T @ _sym_inv_sqrt(U_j @ P_jj @ U_j.T) @ U_j
+
+
 def build_sampling_blocks(
     v: np.ndarray,
     clusters: np.ndarray,
     rho: float = 0.6,
-    shared_keys: np.ndarray | None = None,
-    shared_cov: np.ndarray | None = None,
+    arm_high_id: np.ndarray | None = None,
+    arm_low_id: np.ndarray | None = None,
+    measure: np.ndarray | None = None,
+    v_hi: np.ndarray | None = None,
+    v_lo: np.ndarray | None = None,
+    arm_uid: np.ndarray | None = None,
+    strict_pd: bool = True,
 ) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Build exact arm-decomposed coherent sampling covariance blocks S_j within each cluster.
+
+    - Contrast mode (arm_high_id, arm_low_id, measure, v_hi, v_lo provided):
+        c_m = 1.0 if measure[a] == measure[b] else rho
+        S[a, b] = c_m * ( +sqrt(v_hi_a*v_hi_b) [ha==hb] + sqrt(v_lo_a*v_lo_b) [la==lb]
+                          -sqrt(v_hi_a*v_lo_b) [ha==lb] - sqrt(v_lo_a*v_hi_b) [la==hb] )
+      Guaranteed positive-definite for all 0 <= rho < 1 without eigenvalue clamping.
+    - Arm-level mode (arm_uid provided):
+        S[a, b] = rho * sqrt(v[a] * v[b]) if arm_uid[a] == arm_uid[b] else 0.0
+      Zero sampling covariance between independent between-subject arms.
+    """
     uniq = np.unique(clusters)
     blocks = [np.where(clusters == c)[0] for c in uniq]
     S_blocks: list[np.ndarray] = []
+
+    use_contrast = (
+        arm_high_id is not None and arm_low_id is not None
+        and measure is not None and v_hi is not None and v_lo is not None
+    )
+
     for idx in blocks:
         vi = v[idx]
         m = len(idx)
-        sd = np.sqrt(vi)
-        S = rho * np.outer(sd, sd)
+        S = np.zeros((m, m), dtype=float)
         np.fill_diagonal(S, vi)
-        if shared_keys is not None and shared_cov is not None:
-            keys_i = shared_keys[idx]
-            scov_i = shared_cov[idx]
-            for a in range(m):
-                for b in range(a + 1, m):
-                    if keys_i[a] == keys_i[b]:
-                        cov_ab = float(min(scov_i[a], scov_i[b]))
-                        max_cov = 0.99 * float(np.sqrt(vi[a] * vi[b]))
-                        cov_ab = min(cov_ab, max_cov)
-                        S[a, b] = cov_ab
-                        S[b, a] = cov_ab
-        vals, vecs = np.linalg.eigh(0.5 * (S + S.T))
-        if np.min(vals) < 1e-10:
-            vals = np.maximum(vals, 1e-10)
-            S = (vecs * vals) @ vecs.T
+
+        if m > 1:
+            if use_contrast:
+                hi_i = arm_high_id[idx]
+                lo_i = arm_low_id[idx]
+                ms_i = measure[idx]
+                vh_i = v_hi[idx]
+                vl_i = v_lo[idx]
+                for a in range(m):
+                    for b in range(a + 1, m):
+                        c_m = 1.0 if ms_i[a] == ms_i[b] else rho
+                        cov_ab = 0.0
+                        if hi_i[a] == hi_i[b]:
+                            cov_ab += float(np.sqrt(vh_i[a] * vh_i[b]))
+                        if lo_i[a] == lo_i[b]:
+                            cov_ab += float(np.sqrt(vl_i[a] * vl_i[b]))
+                        if hi_i[a] == lo_i[b]:
+                            cov_ab -= float(np.sqrt(vh_i[a] * vl_i[b]))
+                        if lo_i[a] == hi_i[b]:
+                            cov_ab -= float(np.sqrt(vl_i[a] * vh_i[b]))
+                        val = c_m * cov_ab
+                        S[a, b] = val
+                        S[b, a] = val
+            elif arm_uid is not None:
+                au_i = arm_uid[idx]
+                sd = np.sqrt(vi)
+                for a in range(m):
+                    for b in range(a + 1, m):
+                        if au_i[a] == au_i[b]:
+                            val = float(rho * sd[a] * sd[b])
+                            S[a, b] = val
+                            S[b, a] = val
+            else:
+                sd = np.sqrt(vi)
+                S = rho * np.outer(sd, sd)
+                np.fill_diagonal(S, vi)
+
+        min_eig = float(np.min(np.linalg.eigvalsh(0.5 * (S + S.T))))
+        if strict_pd and min_eig <= 0.0:
+            raise ValueError(f"Non-PD coherent sampling block (cluster={clusters[idx[0]]}, min_eig={min_eig:.3e}, rho={rho})")
         S_blocks.append(S)
     return blocks, S_blocks
+
+
+def min_sampling_eigenvalue(
+    v: np.ndarray,
+    clusters: np.ndarray,
+    rho: float = 0.6,
+    arm_high_id: np.ndarray | None = None,
+    arm_low_id: np.ndarray | None = None,
+    measure: np.ndarray | None = None,
+    v_hi: np.ndarray | None = None,
+    v_lo: np.ndarray | None = None,
+) -> float:
+    _, S_blocks = build_sampling_blocks(
+        v, clusters, rho=rho,
+        arm_high_id=arm_high_id, arm_low_id=arm_low_id,
+        measure=measure, v_hi=v_hi, v_lo=v_lo, strict_pd=False,
+    )
+    return float(min(np.min(np.linalg.eigvalsh(0.5 * (S + S.T))) for S in S_blocks))
 
 
 def fit_clustered_meta(
@@ -108,10 +176,14 @@ def fit_clustered_meta(
     X: np.ndarray | None = None,
     rho: float = 0.6,
     param_index: int = 0,
-    shared_keys: np.ndarray | None = None,
-    shared_cov: np.ndarray | None = None,
+    arm_high_id: np.ndarray | None = None,
+    arm_low_id: np.ndarray | None = None,
+    measure: np.ndarray | None = None,
+    v_hi: np.ndarray | None = None,
+    v_lo: np.ndarray | None = None,
+    arm_uid: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """CHE-REML meta-analysis with Bell-McCaffrey CR2 SEs and Satterthwaite df."""
+    """CHE-REML meta-analysis with coherent S, symmetric CR2 SEs, and Satterthwaite df."""
     y = np.asarray(y, dtype=float)
     v = np.asarray(v, dtype=float)
     clusters = np.asarray(clusters)
@@ -124,10 +196,18 @@ def fit_clustered_meta(
 
     valid = np.isfinite(y) & np.isfinite(v) & (v > 0) & np.all(np.isfinite(X), axis=1)
     y, v, clusters, X = y[valid], v[valid], clusters[valid], X[valid]
-    if shared_keys is not None:
-        shared_keys = np.asarray(shared_keys)[valid]
-    if shared_cov is not None:
-        shared_cov = np.asarray(shared_cov, dtype=float)[valid]
+    if arm_high_id is not None:
+        arm_high_id = np.asarray(arm_high_id)[valid]
+    if arm_low_id is not None:
+        arm_low_id = np.asarray(arm_low_id)[valid]
+    if measure is not None:
+        measure = np.asarray(measure)[valid]
+    if v_hi is not None:
+        v_hi = np.asarray(v_hi, dtype=float)[valid]
+    if v_lo is not None:
+        v_lo = np.asarray(v_lo, dtype=float)[valid]
+    if arm_uid is not None:
+        arm_uid = np.asarray(arm_uid)[valid]
 
     k = len(y)
     p = X.shape[1]
@@ -145,7 +225,11 @@ def fit_clustered_meta(
             "converged": False,
         }
 
-    blocks, S_blocks = build_sampling_blocks(v, clusters, rho=rho, shared_keys=shared_keys, shared_cov=shared_cov)
+    blocks, S_blocks = build_sampling_blocks(
+        v, clusters, rho=rho,
+        arm_high_id=arm_high_id, arm_low_id=arm_low_id,
+        measure=measure, v_hi=v_hi, v_lo=v_lo, arm_uid=arm_uid,
+    )
 
     def build_V_blocks(tau2_s: float, tau2_w: float) -> list[np.ndarray]:
         return [S_b + tau2_s * np.ones(S_b.shape) + tau2_w * np.eye(S_b.shape[0]) for S_b in S_blocks]
@@ -219,10 +303,7 @@ def fit_clustered_meta(
     for j, (idx, V_b, W_b) in enumerate(zip(blocks, V_list, V_invs)):
         Xi = X[idx]
         ei = y[idx] - Xi @ beta
-        U_j = _sym_sqrt(V_b)
-        U_j_inv = _sym_inv_sqrt(V_b)
-        P_jj = V_b - Xi @ M @ Xi.T
-        A_j = U_j @ _sym_inv_sqrt(U_j_inv @ P_jj @ U_j_inv) @ U_j_inv
+        A_j = _cr2_adjustment(V_b, Xi, M)
         u_j = Xi.T @ W_b @ (A_j @ ei)
         meat += np.outer(u_j, u_j)
         L_j = cM @ Xi.T @ W_b @ A_j
@@ -255,38 +336,263 @@ def fit_clustered_meta(
     }
 
 
-def load_pelland() -> tuple[pd.DataFrame, pd.DataFrame, float]:
+def fit_3level_clustered_meta(
+    y: np.ndarray,
+    v: np.ndarray,
+    level3_clusters: np.ndarray,
+    level2_clusters: np.ndarray,
+    arm_high_id: np.ndarray,
+    arm_low_id: np.ndarray,
+    measure: np.ndarray,
+    v_hi: np.ndarray,
+    v_lo: np.ndarray,
+    rho: float = 0.6,
+) -> dict[str, Any]:
+    """3-level CHE-REML (~ 1 | lab_id / study_id / obs_id) with S blocked by study_id and CR2 at lab_id."""
+    y = np.asarray(y, dtype=float)
+    v = np.asarray(v, dtype=float)
+    l3 = np.asarray(level3_clusters).astype(str)
+    l2 = np.asarray(level2_clusters).astype(str)
+    hi = np.asarray(arm_high_id)
+    lo = np.asarray(arm_low_id)
+    ms = np.asarray(measure)
+    vh = np.asarray(v_hi, dtype=float)
+    vl = np.asarray(v_lo, dtype=float)
+
+    valid = np.isfinite(y) & np.isfinite(v) & (v > 0)
+    y, v, l3, l2, hi, lo, ms, vh, vl = y[valid], v[valid], l3[valid], l2[valid], hi[valid], lo[valid], ms[valid], vh[valid], vl[valid]
+
+    k = len(y)
+    J_study = len(np.unique(l2))
+    J_lab = len(np.unique(l3))
+    X = np.ones((k, 1), dtype=float)
+
+    uniq_l3 = np.unique(l3)
+    l3_blocks: list[np.ndarray] = []
+    S_l3_blocks: list[np.ndarray] = []
+    J_study_l3_blocks: list[np.ndarray] = []
+
+    for lab in uniq_l3:
+        idx = np.where(l3 == lab)[0]
+        m = len(idx)
+        S_lab = np.zeros((m, m), dtype=float)
+        J_st = np.zeros((m, m), dtype=float)
+        sub_l2 = l2[idx]
+        for st in np.unique(sub_l2):
+            pos = np.where(sub_l2 == st)[0]
+            g_pos = idx[pos]
+            _, S_list = build_sampling_blocks(
+                v[g_pos], np.zeros(len(g_pos)), rho=rho,
+                arm_high_id=hi[g_pos], arm_low_id=lo[g_pos],
+                measure=ms[g_pos], v_hi=vh[g_pos], v_lo=vl[g_pos],
+            )
+            S_lab[np.ix_(pos, pos)] = S_list[0]
+            J_st[np.ix_(pos, pos)] = 1.0
+        l3_blocks.append(idx)
+        S_l3_blocks.append(S_lab)
+        J_study_l3_blocks.append(J_st)
+
+    def build_V(t2_lab: float, t2_st: float, t2_w: float) -> list[np.ndarray]:
+        return [S_b + t2_lab * np.ones(S_b.shape) + t2_st * J_st + t2_w * np.eye(S_b.shape[0])
+                for S_b, J_st in zip(S_l3_blocks, J_study_l3_blocks)]
+
+    def neg_reml(params: np.ndarray) -> float:
+        t2_lab = float(np.exp(np.clip(params[0], -23.0, 2.0)))
+        t2_st = float(np.exp(np.clip(params[1], -23.0, 2.0)))
+        t2_w = float(np.exp(np.clip(params[2], -23.0, 2.0)))
+        V_list = build_V(t2_lab, t2_st, t2_w)
+        XtWX = 0.0
+        XtWy = 0.0
+        logdet_V = 0.0
+        V_invs = []
+        for idx, V_b in zip(l3_blocks, V_list):
+            sign, ld = np.linalg.slogdet(V_b)
+            if sign <= 0:
+                return 1e12
+            logdet_V += ld
+            V_inv = np.linalg.inv(V_b)
+            V_invs.append(V_inv)
+            Xi = X[idx]
+            XtWX += float((Xi.T @ V_inv @ Xi).item())
+            XtWy += float((Xi.T @ V_inv @ y[idx]).item())
+        if XtWX <= 0:
+            return 1e12
+        beta = XtWy / XtWX
+        quad = sum(float((y[idx] - beta).T @ V_inv @ (y[idx] - beta)) for idx, V_inv in zip(l3_blocks, V_invs))
+        return 0.5 * (logdet_V + np.log(XtWX) + quad)
+
+    best_res = None
+    for x0 in [np.array([-10.0, -10.0, -10.0]), np.array([-4.5, -5.0, -4.5]), np.array([-8.0, -4.5, -5.0])]:
+        res = optimize.minimize(neg_reml, x0=x0, method="L-BFGS-B", bounds=[(-23.0, 2.0)] * 3)
+        if res.success and (best_res is None or res.fun < best_res.fun):
+            best_res = res
+    if best_res is None or not best_res.success:
+        best_res = optimize.minimize(neg_reml, x0=np.array([-6.0, -6.0, -6.0]), method="Powell", bounds=[(-23.0, 2.0)] * 3)
+
+    t2_lab = 0.0 if np.exp(best_res.x[0]) < 1e-8 else float(np.exp(best_res.x[0]))
+    t2_st = 0.0 if np.exp(best_res.x[1]) < 1e-8 else float(np.exp(best_res.x[1]))
+    t2_w = 0.0 if np.exp(best_res.x[2]) < 1e-8 else float(np.exp(best_res.x[2]))
+
+    V_list = build_V(t2_lab, t2_st, t2_w)
+    XtWX = 0.0
+    XtWy = 0.0
+    V_invs = []
+    for idx, V_b in zip(l3_blocks, V_list):
+        V_inv = np.linalg.inv(V_b)
+        V_invs.append(V_inv)
+        XtWX += float((X[idx].T @ V_inv @ X[idx]).item())
+        XtWy += float((X[idx].T @ V_inv @ y[idx]).item())
+
+    M = np.array([[1.0 / XtWX]])
+    beta = np.array([XtWy / XtWX])
+    cM = M[0:1, :]
+
+    meat = 0.0
+    LX_list: list[np.ndarray] = []
+    LVL_diag = np.zeros(J_lab)
+    for j, (idx, V_b, W_b) in enumerate(zip(l3_blocks, V_list, V_invs)):
+        Xi = X[idx]
+        ei = y[idx] - Xi @ beta
+        A_j = _cr2_adjustment(V_b, Xi, M)
+        u_j = float((Xi.T @ W_b @ (A_j @ ei)).item())
+        meat += u_j * u_j
+        L_j = cM @ Xi.T @ W_b @ A_j
+        LX_list.append(L_j @ Xi)
+        LVL_diag[j] = float((L_j @ V_b @ L_j.T).item())
+
+    cov_cr2 = float(M[0, 0] * meat * M[0, 0])
+    est = float(beta[0])
+    se = float(np.sqrt(max(cov_cr2, 1e-16)))
+    LX_mat = np.vstack(LX_list)
+    G = np.diag(LVL_diag) - (LX_mat @ M @ LX_mat.T)
+    df_satt = float(max((float(np.trace(G)) ** 2) / max(float(np.sum(G * G)), 1e-16), 1.0))
+
+    t95 = float(stats.t.ppf(0.975, df=df_satt))
+    p_val = float(2.0 * (1.0 - stats.t.cdf(abs(est / se), df=df_satt)))
+    tau2_tot = t2_lab + t2_st + t2_w
+
+    return {
+        "k": int(k), "J_study": int(J_study), "J_lab": int(J_lab),
+        "df_satt": df_satt, "est": est, "se": se,
+        "ci_low": est - t95 * se, "ci_high": est + t95 * se,
+        "p_value": p_val,
+        "tau2_lab": t2_lab, "tau2_study": t2_st, "tau2_within": t2_w,
+        "tau_total": float(np.sqrt(tau2_tot)),
+        "converged": bool(best_res.success),
+    }
+
+
+def assign_pelland_strata_and_pairing(df: pd.DataFrame) -> pd.DataFrame:
+    """Assign audited canonical study_id, stratum_id, arm_uid, and verified contralateral pairing flag."""
+    out = df.copy()
+    raw_sid = out["number"].astype(str)
+    out["raw_study_id"] = raw_sid
+
+    # Merge Longo 2022 (raw IDs 2 and 3) into a single study cluster (1 paper, 28 participants, 2 rest cohorts)
+    out["study_id"] = np.where(raw_sid.isin(["2", "3"]), "2_3", raw_sid)
+
+    stratum = []
+    pair_note = []
+    for _, row in out.iterrows():
+        rs = str(row["raw_study_id"])
+        if rs == "2":
+            stratum.append("rest3_LI")
+            pair_note.append("Longo 2022 single 28-participant 4-protocol split-leg paper (3.0 min rest cohort; merged with ID 3; design=mixed, is_paired_limbs=False)")
+        elif rs == "3":
+            stratum.append("rest1.5_SI")
+            pair_note.append("Longo 2022 single 28-participant 4-protocol split-leg paper (1.5 min rest cohort; merged with ID 2; design=mixed, is_paired_limbs=False)")
+        else:
+            stratum.append("all")
+            if rs == "9":
+                pair_note.append("Volume-equated split (2x/wk) vs full-body (4x/wk); differs by 4 indirect triceps sets")
+            elif rs == "38":
+                pair_note.append("3-arm mixed unilateral/between (19 men); r_limb=0 applied conservatively")
+            elif rs == "51":
+                pair_note.append("Mixed unilateral/between design; r_limb=0 applied conservatively")
+            elif rs == "67":
+                pair_note.append("Tagged within-unilateral but unequal sex counts (6M/5F vs 5M/5F); r_limb=0 applied")
+            else:
+                pair_note.append("")
+    out.loc[out["study_id"] == "2_3", "design"] = "mixed"
+    out["stratum_id"] = stratum
+    out["audit_note"] = pair_note
+    # Include stratum_id in arm_uid so Longo 2022 group IDs 1/2 in cohorts A and B stay distinct
+    out["arm_uid"] = out["study_id"].astype(str) + "||" + out["stratum_id"].astype(str) + "||" + out["group"].astype(str)
+    # Apply r_limb scaling strictly to verified 100% contralateral pairs (Sooneste 2013, Hammarström 2020)
+    out["is_paired_study"] = out["study_id"].isin(["45", "65"])
+    out["lab_id"] = "pelland_" + out["study_id"].astype(str)
+    return out
+
+
+def assign_robinson_strata_and_pairing(df: pd.DataFrame) -> pd.DataFrame:
+    """Assign audited canonical study_id, stratum_id, arm_uid, lab_id, and verified contralateral pairing flag."""
+    out = df.copy()
+    sid = out["study"].astype(str)
+    out["raw_study_id"] = sid
+    out["study_id"] = sid
+
+    stratum = []
+    notes = []
+    for _, row in out.iterrows():
+        s = str(row["study_id"])
+        gname = str(row["group.name"]).strip()
+        load = float(row["load.set"]) if pd.notna(row["load.set"]) else np.nan
+        if s == "9":  # Lasevicius 2019: 2x2 load (80% vs 30%) x failure unilateral
+            st_lbl = "80pct" if (np.isfinite(load) and load >= 50) else "30pct"
+            stratum.append(st_lbl)
+            notes.append("2x2 load x failure unilateral; stratified by load")
+        elif s == "14":  # Nobrega 2017: 2x2 load (80% vs 30%) x failure unilateral
+            st_lbl = "80pct" if (np.isfinite(load) and load >= 50) else "30pct"
+            stratum.append(st_lbl)
+            notes.append("2x2 load x failure unilateral; stratified by load (30% arms coded avg.rir=0.0 upstream)")
+        elif s == "17":  # Rissanen 2022: 2x2 sex x velocity-loss between-subject
+            sex = float(row["sex.percent.male"])
+            st_lbl = "male" if sex >= 50 else "female"
+            stratum.append(st_lbl)
+            notes.append("2x2 sex x velocity-loss; stratified by sex")
+        else:
+            stratum.append("all")
+            if s in UPO_LAB_STUDY_IDS:
+                notes.append("UPO velocity-loss lab (set-equated; higher-VL arms perform 3x-6x more reps/set)")
+            elif s == "22":
+                notes.append("Contains n=3 arm (10 RPE)")
+            else:
+                notes.append("")
+    out["stratum_id"] = stratum
+    out["audit_note"] = notes
+    out["arm_uid"] = out["study_id"].astype(str) + "||" + out["stratum_id"].astype(str) + "||" + out["group"].astype(str)
+    # Verified contralateral-limb pairs: Lasevicius (9, within load stratum), Andersen (12),
+    # Nobrega (14, within load stratum), Santanielo (15), Lacerda (21)
+    out["is_paired_study"] = out["study_id"].isin(["9", "12", "14", "15", "21"])
+    out["lab_id"] = np.where(out["study_id"].isin(UPO_LAB_STUDY_IDS), "UPO_lab", "robinson_" + out["study_id"].astype(str))
+    return out
+
+
+def _compute_dim_r_map(df: pd.DataFrame, r_overall: float) -> tuple[dict[str, float], dict[str, int]]:
+    r_map: dict[str, float] = {}
+    n_map: dict[str, int] = {}
+    for dim, g in df.groupby("outcome_dim"):
+        n_val = int(g["ri_raw"].notna().sum())
+        n_map[str(dim)] = n_val
+        if n_val >= 3:
+            r_map[str(dim)] = weighted_median(g["ri_raw"].to_numpy(dtype=float), g["n"].to_numpy(dtype=float))
+        else:
+            r_map[str(dim)] = r_overall
+    return r_map, n_map
+
+
+def load_pelland() -> tuple[pd.DataFrame, pd.DataFrame, float, dict[str, float], dict[str, int]]:
     df = pd.read_excel(PELLAND_XLSX, sheet_name="Data")
     hyp = df[df["outcome"] == "Hypertrophy"].copy()
 
     hyp["pre.sd"] = hyp["pre.sd"].where(hyp["pre.sd"].notna(), hyp["pre.se"] * np.sqrt(hyp["n"]))
     hyp["post.sd"] = hyp["post.sd"].where(hyp["post.sd"].notna(), hyp["post.se"] * np.sqrt(hyp["n"]))
 
-    # Completeness filter FIRST, then compute empirical r_emp
     complete = (
         (hyp["n"] > 2) & (hyp["pre.mean"] > 0) & (hyp["post.mean"] > 0)
         & (hyp["pre.sd"] > 0) & (hyp["post.sd"] > 0)
     )
     hyp = hyp[complete].copy()
-
-    # For direct change-score SD ratio (lnVR_delta), use strictly reported delta.sd (matching load_robinson)
-    hyp["delta_sd_rec"] = hyp["delta.sd"].copy()
-
-    # For empirical r_emp back-calculation: priority delta.sd -> delta.se -> delta.ci -> delta.t.value (never censored delta.p.value)
-    delta_se = hyp["delta.se"].copy()
-    if "delta.ci.upper" in hyp.columns and "delta.ci.lower" in hyp.columns:
-        t_crit_ci = 2.0 * stats.t.ppf(0.975, df=hyp["n"] - 1)
-        delta_se = delta_se.where(delta_se.notna(), (hyp["delta.ci.upper"] - hyp["delta.ci.lower"]) / t_crit_ci)
-    delta_t = hyp["delta.t.value"].copy()
-    num = hyp["delta.mean"].where(hyp["delta.mean"].notna(), hyp["post.mean"] - hyp["pre.mean"])
-    delta_se = delta_se.where(delta_se.notna(), np.abs(num / delta_t))
-    delta_sd_for_r = hyp["delta.sd"].where(hyp["delta.sd"].notna(), delta_se * np.sqrt(hyp["n"]))
-
-    ri = (hyp["pre.sd"] ** 2 + hyp["post.sd"] ** 2 - delta_sd_for_r ** 2) / (2.0 * hyp["pre.sd"] * hyp["post.sd"])
-    ri = ri.where((ri > -1.0) & (ri < 1.0))
-    r_emp = weighted_median(ri.to_numpy(dtype=float), hyp["n"].to_numpy(dtype=float))
-    hyp["ri_row_wins"] = ri.clip(0.0, 0.95).fillna(r_emp)
-    hyp["ri_emp"] = r_emp
 
     designs = set(hyp["design"].astype(str).str.strip().str.lower().unique())
     assert designs.issubset(VALID_DESIGNS), f"Unexpected design labels in Pelland: {designs}"
@@ -296,15 +602,37 @@ def load_pelland() -> tuple[pd.DataFrame, pd.DataFrame, float]:
     hyp["swelling_not_reported"] = hrs.str.lower().isin(["not reported", "nan", "none", ""])
     hyp["whole_muscle"] = hyp["hyp.whole.or.fiber"].astype(str).str.strip().str.lower() == "whole"
     hyp["outcome_dim"] = [classify_outcome_dim(m, w) for m, w in zip(hyp["measure"], hyp["whole_muscle"])]
-    hyp["study_id"] = hyp["number"].astype(str)
     hyp["study_label"] = hyp["first.author"].astype(str).str.strip() + " " + hyp["year"].astype(str)
+    hyp["delta_sd_rec"] = hyp["delta.sd"].copy()
 
+    # Split active arms vs non-training controls BEFORE computing empirical r_emp
     controls = hyp[hyp["sets.week.fractional"] == 0].copy()
     active = hyp[hyp["sets.week.fractional"] > 0].copy()
-    return active, controls, r_emp
+
+    # Back-calculate row-level pre-post correlation strictly on active arms:
+    # priority delta.sd -> delta.se -> delta.ci -> delta.t.value (never censored delta.p.value)
+    delta_se = active["delta.se"].copy()
+    if "delta.ci.upper" in active.columns and "delta.ci.lower" in active.columns:
+        t_crit_ci = 2.0 * stats.t.ppf(0.975, df=active["n"] - 1)
+        delta_se = delta_se.where(delta_se.notna(), (active["delta.ci.upper"] - active["delta.ci.lower"]) / t_crit_ci)
+    num = active["delta.mean"].where(active["delta.mean"].notna(), active["post.mean"] - active["pre.mean"])
+    delta_se = delta_se.where(delta_se.notna(), np.abs(num / active["delta.t.value"]))
+    delta_sd_for_r = active["delta.sd"].where(active["delta.sd"].notna(), delta_se * np.sqrt(active["n"]))
+
+    ri = (active["pre.sd"] ** 2 + active["post.sd"] ** 2 - delta_sd_for_r ** 2) / (2.0 * active["pre.sd"] * active["post.sd"])
+    ri = ri.where((ri > -1.0) & (ri < 1.0))
+    active["ri_raw"] = ri
+    r_emp = weighted_median(ri.to_numpy(dtype=float), active["n"].to_numpy(dtype=float))
+    r_dim_map, r_dim_n = _compute_dim_r_map(active, r_emp)
+    active["ri_emp"] = r_emp
+    active["ri_dim"] = active["outcome_dim"].map(r_dim_map).astype(float)
+    active["ri_row_wins"] = active["ri_raw"].clip(0.0, 0.95).fillna(active["ri_dim"])
+
+    active = assign_pelland_strata_and_pairing(active)
+    return active, controls, r_emp, r_dim_map, r_dim_n
 
 
-def load_robinson() -> tuple[pd.DataFrame, float]:
+def load_robinson() -> tuple[pd.DataFrame, float, dict[str, float], dict[str, int]]:
     df = pd.read_excel(ROBINSON_XLSX, sheet_name="Dataset")
     hyp = df[df["outcome"] == "Hypertrophy"].copy()
 
@@ -318,21 +646,26 @@ def load_robinson() -> tuple[pd.DataFrame, float]:
     hyp = hyp[complete].copy()
     hyp["delta_sd_rec"] = hyp["delta.sd"].copy()
 
-    ri = (hyp["pre.sd"] ** 2 + hyp["post.sd"] ** 2 - hyp["delta_sd_rec"] ** 2) / (2.0 * hyp["pre.sd"] * hyp["post.sd"])
-    ri = ri.where((ri > -1.0) & (ri < 1.0))
-    r_emp = weighted_median(ri.to_numpy(dtype=float), hyp["n"].to_numpy(dtype=float))
-    hyp["ri_row_wins"] = ri.clip(0.0, 0.95).fillna(r_emp)
-    hyp["ri_emp"] = r_emp
-
     designs = set(hyp["within.between.design"].astype(str).str.strip().str.lower().unique())
     assert designs.issubset(VALID_DESIGNS), f"Unexpected design labels in Robinson: {designs}"
 
     m_low = hyp["measure"].astype(str).str.lower()
     hyp["whole_muscle"] = ~(m_low.str.contains("biopsy") | m_low.str.contains("biospy") | m_low.str.contains("fiber"))
     hyp["outcome_dim"] = [classify_outcome_dim(m, w) for m, w in zip(hyp["measure"], hyp["whole_muscle"])]
-    hyp["study_id"] = hyp["study"].astype(str)
     hyp["study_label"] = hyp["author.year"].astype(str).str.strip()
-    return hyp, r_emp
+
+    # Back-calculate row-level pre-post correlation strictly from reported delta.sd in Robinson
+    ri = (hyp["pre.sd"] ** 2 + hyp["post.sd"] ** 2 - hyp["delta_sd_rec"] ** 2) / (2.0 * hyp["pre.sd"] * hyp["post.sd"])
+    ri = ri.where((ri > -1.0) & (ri < 1.0))
+    hyp["ri_raw"] = ri
+    r_emp = weighted_median(ri.to_numpy(dtype=float), hyp["n"].to_numpy(dtype=float))
+    r_dim_map, r_dim_n = _compute_dim_r_map(hyp, r_emp)
+    hyp["ri_emp"] = r_emp
+    hyp["ri_dim"] = hyp["outcome_dim"].map(r_dim_map).astype(float)
+    hyp["ri_row_wins"] = hyp["ri_raw"].clip(0.0, 0.95).fillna(hyp["ri_dim"])
+
+    hyp = assign_robinson_strata_and_pairing(hyp)
+    return hyp, r_emp, r_dim_map, r_dim_n
 
 
 def compute_arm_effects(df: pd.DataFrame, r_col: str = "ri_emp", r_override: float | None = None) -> pd.DataFrame:
@@ -353,7 +686,7 @@ def compute_arm_effects(df: pd.DataFrame, r_col: str = "ri_emp", r_override: flo
 
 
 def _contrast_row(
-    st: str, meas: str, hi: dict, lo: dict, dose_col: str, design_col: str,
+    st: str, meas: str, stratum_id: str, hi: dict, lo: dict, dose_col: str, design_col: str,
     r_col: str = "ri_emp", r_override: float | None = None, r_limb: float = 0.0,
 ) -> dict[str, Any]:
     n1, n2 = float(hi["n"]), float(lo["n"])
@@ -367,55 +700,76 @@ def _contrast_row(
     r2 = r_override if r_override is not None else float(lo[r_col])
 
     design_str = str(hi[design_col]).strip().lower()
-    is_within = design_str in {"within", "mixed"}
-    sd_mult = (1.0 - r_limb ** 2) if (is_within and r_limb > 0) else 1.0
-    m_mult = (1.0 - r_limb) if (is_within and r_limb > 0) else 1.0
+    # Apply r_limb rescaling strictly to verified contralateral-limb arm pairs
+    is_paired_limbs = bool(hi.get("is_paired_study", False) and lo.get("is_paired_study", False) and hi["stratum_id"] == lo["stratum_id"] and n1 == n2)
+    sd_mult = (1.0 - r_limb ** 2) if (is_paired_limbs and r_limb > 0) else 1.0
+    m_mult = (1.0 - r_limb) if (is_paired_limbs and r_limb > 0) else 1.0
 
     bc = 1.0 / (2.0 * (n1 - 1.0)) - 1.0 / (2.0 * (n2 - 1.0))
+
     lnVR_post = np.log(s1_post / s2_post) + bc
-    v_lnVR_post = sd_mult * (1.0 / (2.0 * (n1 - 1.0)) + 1.0 / (2.0 * (n2 - 1.0)))
-    cov_ref_lnVR_post = sd_mult * (1.0 / (2.0 * (n2 - 1.0)))
+    v_hi_lnVR_post = sd_mult * (1.0 / (2.0 * (n1 - 1.0)))
+    v_lo_lnVR_post = sd_mult * (1.0 / (2.0 * (n2 - 1.0)))
+    v_lnVR_post = v_hi_lnVR_post + v_lo_lnVR_post
 
     lnCVR_post = np.log(cv1_post / cv2_post) + bc
-    v_lnCVR_post = m_mult * (cv1_post ** 2 / n1 + cv2_post ** 2 / n2) + v_lnVR_post
-    cov_ref_lnCVR_post = m_mult * (cv2_post ** 2 / n2) + cov_ref_lnVR_post
+    v_hi_lnCVR_post = m_mult * (cv1_post ** 2 / n1) + v_hi_lnVR_post
+    v_lo_lnCVR_post = m_mult * (cv2_post ** 2 / n2) + v_lo_lnVR_post
+    v_lnCVR_post = v_hi_lnCVR_post + v_lo_lnCVR_post
 
     lnVR_pre = np.log(s1_pre / s2_pre) + bc
+    v_hi_lnVR_pre = v_hi_lnVR_post
+    v_lo_lnVR_pre = v_lo_lnVR_post
     v_lnVR_pre = v_lnVR_post
-    cov_ref_lnVR_pre = cov_ref_lnVR_post
+
     lnCVR_pre = np.log(cv1_pre / cv2_pre) + bc
-    v_lnCVR_pre = m_mult * (cv1_pre ** 2 / n1 + cv2_pre ** 2 / n2) + v_lnVR_pre
-    cov_ref_lnCVR_pre = m_mult * (cv2_pre ** 2 / n2) + cov_ref_lnVR_pre
+    v_hi_lnCVR_pre = m_mult * (cv1_pre ** 2 / n1) + v_hi_lnVR_pre
+    v_lo_lnCVR_pre = m_mult * (cv2_pre ** 2 / n2) + v_lo_lnVR_pre
+    v_lnCVR_pre = v_hi_lnCVR_pre + v_lo_lnCVR_pre
 
     d_lnVR = lnVR_post - lnVR_pre
-    v_d_lnVR = sd_mult * ((1.0 - r1 ** 2) / (n1 - 1.0) + (1.0 - r2 ** 2) / (n2 - 1.0))
-    cov_ref_d_lnVR = sd_mult * ((1.0 - r2 ** 2) / (n2 - 1.0))
+    v_hi_d_lnVR = sd_mult * ((1.0 - r1 ** 2) / (n1 - 1.0))
+    v_lo_d_lnVR = sd_mult * ((1.0 - r2 ** 2) / (n2 - 1.0))
+    v_d_lnVR = v_hi_d_lnVR + v_lo_d_lnVR
 
     v_rr1 = (cv1_pre ** 2 + cv1_post ** 2 - 2.0 * r1 * cv1_pre * cv1_post) / n1
     v_rr2 = (cv2_pre ** 2 + cv2_post ** 2 - 2.0 * r2 * cv2_pre * cv2_post) / n2
     d_lnRR = np.log(m1_post / m1_pre) - np.log(m2_post / m2_pre)
-    v_d_lnRR = m_mult * (v_rr1 + v_rr2)
-    cov_ref_d_lnRR = m_mult * v_rr2
+    v_hi_d_lnRR = m_mult * v_rr1
+    v_lo_d_lnRR = m_mult * v_rr2
+    v_d_lnRR = v_hi_d_lnRR + v_lo_d_lnRR
 
     d_lnCVR = lnCVR_post - lnCVR_pre
-    v_d_lnCVR = v_d_lnRR + v_d_lnVR
-    cov_ref_d_lnCVR = cov_ref_d_lnRR + cov_ref_d_lnVR
+    v_hi_d_lnCVR = v_hi_d_lnRR + v_hi_d_lnVR
+    v_lo_d_lnCVR = v_lo_d_lnRR + v_lo_d_lnVR
+    v_d_lnCVR = v_hi_d_lnCVR + v_lo_d_lnCVR
 
     dsd1 = float(hi.get("delta_sd_rec", np.nan))
     dsd2 = float(lo.get("delta_sd_rec", np.nan))
     if np.isfinite(dsd1) and np.isfinite(dsd2) and dsd1 > 0 and dsd2 > 0:
         lnVR_delta = np.log(dsd1 / dsd2) + bc
-        v_lnVR_delta = sd_mult * (1.0 / (2.0 * (n1 - 1.0)) + 1.0 / (2.0 * (n2 - 1.0)))
+        v_hi_lnVR_delta = v_hi_lnVR_post
+        v_lo_lnVR_delta = v_lo_lnVR_post
+        v_lnVR_delta = v_lnVR_post
     else:
-        lnVR_delta, v_lnVR_delta = float("nan"), float("nan")
+        lnVR_delta = float("nan")
+        v_hi_lnVR_delta = float("nan")
+        v_lo_lnVR_delta = float("nan")
+        v_lnVR_delta = float("nan")
 
     return {
-        "study_id": st,
-        "study_label": hi["study_label"],
-        "measure": meas,
-        "outcome_dim": hi["outcome_dim"],
-        "shared_ref_key": f"{st}||{meas}||{lo['group']}",
+        "study_id": str(st),
+        "raw_study_id": str(hi.get("raw_study_id", st)),
+        "lab_id": str(hi.get("lab_id", st)),
+        "study_label": str(hi["study_label"]),
+        "measure": str(meas),
+        "stratum_id": str(stratum_id),
+        "arm_high_id": str(hi["arm_uid"]),
+        "arm_low_id": str(lo["arm_uid"]),
+        "outcome_dim": str(hi["outcome_dim"]),
+        "shared_ref_key": f"{st}||{meas}||{stratum_id}||{lo['group']}",
         "design": design_str,
+        "is_paired_limbs": is_paired_limbs,
         "train_status": str(hi["train.status"]).strip().lower(),
         "whole_muscle": bool(hi["whole_muscle"]),
         "swelling_safe_72h": bool(hi.get("swelling_safe_72h", False)),
@@ -426,14 +780,14 @@ def _contrast_row(
         "dose_low": float(lo[dose_col]),
         "abs_delta_dose": abs(float(hi[dose_col]) - float(lo[dose_col])),
         "n_high": n1, "n_low": n2,
-        "lnVR_post": lnVR_post, "v_lnVR_post": v_lnVR_post, "cov_ref_lnVR_post": cov_ref_lnVR_post,
-        "lnCVR_post": lnCVR_post, "v_lnCVR_post": v_lnCVR_post, "cov_ref_lnCVR_post": cov_ref_lnCVR_post,
-        "lnVR_pre": lnVR_pre, "v_lnVR_pre": v_lnVR_pre, "cov_ref_lnVR_pre": cov_ref_lnVR_pre,
-        "lnCVR_pre": lnCVR_pre, "v_lnCVR_pre": v_lnCVR_pre, "cov_ref_lnCVR_pre": cov_ref_lnCVR_pre,
-        "d_lnVR": d_lnVR, "v_d_lnVR": v_d_lnVR, "cov_ref_d_lnVR": cov_ref_d_lnVR,
-        "d_lnCVR": d_lnCVR, "v_d_lnCVR": v_d_lnCVR, "cov_ref_d_lnCVR": cov_ref_d_lnCVR,
-        "d_lnRR": d_lnRR, "v_d_lnRR": v_d_lnRR, "cov_ref_d_lnRR": cov_ref_d_lnRR,
-        "lnVR_delta": lnVR_delta, "v_lnVR_delta": v_lnVR_delta,
+        "lnVR_post": lnVR_post, "v_lnVR_post": v_lnVR_post, "v_hi_lnVR_post": v_hi_lnVR_post, "v_lo_lnVR_post": v_lo_lnVR_post,
+        "lnCVR_post": lnCVR_post, "v_lnCVR_post": v_lnCVR_post, "v_hi_lnCVR_post": v_hi_lnCVR_post, "v_lo_lnCVR_post": v_lo_lnCVR_post,
+        "lnVR_pre": lnVR_pre, "v_lnVR_pre": v_lnVR_pre, "v_hi_lnVR_pre": v_hi_lnVR_pre, "v_lo_lnVR_pre": v_lo_lnVR_pre,
+        "lnCVR_pre": lnCVR_pre, "v_lnCVR_pre": v_lnCVR_pre, "v_hi_lnCVR_pre": v_hi_lnCVR_pre, "v_lo_lnCVR_pre": v_lo_lnCVR_pre,
+        "d_lnVR": d_lnVR, "v_d_lnVR": v_d_lnVR, "v_hi_d_lnVR": v_hi_d_lnVR, "v_lo_d_lnVR": v_lo_d_lnVR,
+        "d_lnCVR": d_lnCVR, "v_d_lnCVR": v_d_lnCVR, "v_hi_d_lnCVR": v_hi_d_lnCVR, "v_lo_d_lnCVR": v_lo_d_lnCVR,
+        "d_lnRR": d_lnRR, "v_d_lnRR": v_d_lnRR, "v_hi_d_lnRR": v_hi_d_lnRR, "v_lo_d_lnRR": v_lo_d_lnRR,
+        "lnVR_delta": lnVR_delta, "v_lnVR_delta": v_lnVR_delta, "v_hi_lnVR_delta": v_hi_lnVR_delta, "v_lo_lnVR_delta": v_lo_lnVR_delta,
     }
 
 
@@ -441,9 +795,9 @@ def build_common_ref_contrasts(
     df: pd.DataFrame, dose_col: str, higher_is_more_dose: bool, design_col: str,
     r_col: str = "ri_emp", r_override: float | None = None, r_limb: float = 0.0,
 ) -> tuple[pd.DataFrame, int]:
-    dup_count = int(df.duplicated(subset=["study_id", "measure", "group"]).sum())
+    dup_count = int(df.duplicated(subset=["study_id", "measure", "stratum_id", "group"]).sum())
     rows = []
-    for (st, meas), g in df.groupby(["study_id", "measure"], sort=False):
+    for (st, meas, strat), g in df.groupby(["study_id", "measure", "stratum_id"], sort=False):
         g_arms = g.drop_duplicates(subset=["group"]).copy()
         if g_arms[dose_col].nunique() < 2:
             continue
@@ -456,7 +810,7 @@ def build_common_ref_contrasts(
             arm = arm_s.drop("_n_neg").to_dict()
             if float(arm[dose_col]) == ref_dose:
                 continue
-            rows.append(_contrast_row(st, meas, arm, ref, dose_col, design_col, r_col=r_col, r_override=r_override, r_limb=r_limb))
+            rows.append(_contrast_row(st, meas, strat, arm, ref, dose_col, design_col, r_col=r_col, r_override=r_override, r_limb=r_limb))
     return pd.DataFrame(rows), dup_count
 
 
@@ -465,7 +819,7 @@ def build_extreme_contrasts(
     r_col: str = "ri_emp", r_override: float | None = None, r_limb: float = 0.0,
 ) -> pd.DataFrame:
     rows = []
-    for (st, meas), g in df.groupby(["study_id", "measure"], sort=False):
+    for (st, meas, strat), g in df.groupby(["study_id", "measure", "stratum_id"], sort=False):
         g_arms = g.drop_duplicates(subset=["group"]).copy()
         if g_arms[dose_col].nunique() < 2:
             continue
@@ -476,27 +830,27 @@ def build_extreme_contrasts(
         else:
             hi = g_arms.sort_values([dose_col, "_n_neg", "group"], ascending=[True, True, True]).iloc[0].drop("_n_neg").to_dict()
             lo = g_arms.sort_values([dose_col, "_n_neg", "group"], ascending=[False, True, True]).iloc[0].drop("_n_neg").to_dict()
-        rows.append(_contrast_row(st, meas, hi, lo, dose_col, design_col, r_col=r_col, r_override=r_override, r_limb=r_limb))
+        rows.append(_contrast_row(st, meas, strat, hi, lo, dose_col, design_col, r_col=r_col, r_override=r_override, r_limb=r_limb))
     return pd.DataFrame(rows)
 
 
 def build_direct_rir_fatigue_pairs(df: pd.DataFrame) -> pd.DataFrame:
-    """Direct 0-1 RIR vs 2-5 RIR arm pairs within each study-measure (avoids lowest-dose reference exclusion)."""
+    """Direct 0-1 RIR vs 2-5 RIR arm pairs within each (study_id, measure, stratum_id)."""
     rows = []
-    for (st, meas), g in df.groupby(["study_id", "measure"], sort=False):
+    for (st, meas, strat), g in df.groupby(["study_id", "measure", "stratum_id"], sort=False):
         g_arms = g.drop_duplicates(subset=["group"]).to_dict("records")
         for a, b in combinations(g_arms, 2):
             ra, rb = float(a["avg.rir"]), float(b["avg.rir"])
             hi, lo = (a, b) if ra < rb else (b, a)
             if float(hi["avg.rir"]) <= 1.0 and 2.0 <= float(lo["avg.rir"]) <= 5.0:
-                rows.append(_contrast_row(st, meas, hi, lo, "avg.rir", "within.between.design"))
+                rows.append(_contrast_row(st, meas, strat, hi, lo, "avg.rir", "within.between.design"))
     return pd.DataFrame(rows)
 
 
 def arm_mean_variance_regression(df: pd.DataFrame, dose_col: str, dose_scale: float) -> dict[str, Any]:
-    """Explicit-dummy study-measure FE WLS of bias-corrected ln(s_post) with valid CR2 + Satterthwaite df."""
+    """Explicit-dummy study-measure-stratum FE WLS of bias-corrected ln(s_post) with symmetric CR2."""
     d = df.copy()
-    d["cluster_sm"] = d["study_id"].astype(str) + "||" + d["measure"].astype(str)
+    d["cluster_sm"] = d["study_id"].astype(str) + "||" + d["measure"].astype(str) + "||" + d["stratum_id"].astype(str)
     dose_nuniq = d.groupby("cluster_sm")[dose_col].transform("nunique")
     d = d[dose_nuniq >= 2].copy().reset_index(drop=True)
 
@@ -533,10 +887,7 @@ def arm_mean_variance_regression(df: pd.DataFrame, dose_col: str, dose_scale: fl
             V_b = np.diag(vi)
             W_b = np.diag(1.0 / vi)
             ei = yi - Xi @ beta
-            U_j = np.diag(np.sqrt(vi))
-            U_j_inv = np.diag(1.0 / np.sqrt(vi))
-            P_jj = V_b - Xi @ M @ Xi.T
-            A_j = U_j @ _sym_inv_sqrt(U_j_inv @ P_jj @ U_j_inv) @ U_j_inv
+            A_j = _cr2_adjustment(V_b, Xi, M)
             u_j = Xi.T @ W_b @ (A_j @ ei)
             meat += np.outer(u_j, u_j)
             L_j = cM @ Xi.T @ W_b @ A_j
@@ -556,7 +907,8 @@ def arm_mean_variance_regression(df: pd.DataFrame, dose_col: str, dose_scale: fl
         }
 
     return {
-        "k_arms": int(len(d)), "J_studies": int(J),
+        "k_arms": int(len(d)), "J_studies": int(J), "n_params": int(p),
+        "n_clusters_sm": int(d["cluster_sm"].nunique()),
         "beta_ln_mean_post": cr2_param(0),
         "beta_ln_sd_pre": cr2_param(1),
         "beta_dose_per_unit": cr2_param(3),
@@ -564,31 +916,128 @@ def arm_mean_variance_regression(df: pd.DataFrame, dose_col: str, dose_scale: fl
     }
 
 
-def fit_c(df_c: pd.DataFrame, y_col: str, v_col: str, cov_col: str | None = None, X: np.ndarray | None = None, param_index: int = 0, rho: float = 0.6) -> dict[str, Any]:
-    sk = df_c["shared_ref_key"].to_numpy() if cov_col is not None else None
-    sc = df_c[cov_col].to_numpy() if cov_col is not None else None
-    return fit_clustered_meta(df_c[y_col].to_numpy(), df_c[v_col].to_numpy(), df_c["study_id"].to_numpy(), X=X, rho=rho, param_index=param_index, shared_keys=sk, shared_cov=sc)
+def fit_c(
+    df_c: pd.DataFrame,
+    y_col: str,
+    metric: str | None = None,
+    X: np.ndarray | None = None,
+    param_index: int = 0,
+    rho: float = 0.6,
+) -> dict[str, Any]:
+    """Fit CHE-REML+CR2 on a contrast DataFrame using exact arm-decomposed coherent S."""
+    m = metric if metric is not None else y_col
+    return fit_clustered_meta(
+        df_c[y_col].to_numpy(dtype=float),
+        df_c[f"v_{m}"].to_numpy(dtype=float),
+        df_c["study_id"].to_numpy(),
+        X=X, rho=rho, param_index=param_index,
+        arm_high_id=df_c["arm_high_id"].to_numpy(),
+        arm_low_id=df_c["arm_low_id"].to_numpy(),
+        measure=df_c["measure"].to_numpy(),
+        v_hi=df_c[f"v_hi_{m}"].to_numpy(dtype=float),
+        v_lo=df_c[f"v_lo_{m}"].to_numpy(dtype=float),
+    )
 
 
-def run_loso(df_c: pd.DataFrame, y_col: str, v_col: str, cov_col: str) -> dict[str, Any]:
+def fit_ancova(df_c: pd.DataFrame, post_col: str, pre_col: str, rho: float = 0.6) -> dict[str, Any]:
+    """CHE-REML+CR2 ANCOVA: post_ratio ~ 1 + pre_ratio using coherent S for post_ratio."""
+    X = np.column_stack([np.ones(len(df_c)), df_c[pre_col].to_numpy(dtype=float)])
+    icpt = fit_c(df_c, post_col, metric=post_col, X=X, param_index=0, rho=rho)
+    slope = fit_c(df_c, post_col, metric=post_col, X=X, param_index=1, rho=rho)
+    r_eff = float(np.sqrt(max(slope["est"], 0.0))) if np.isfinite(slope["est"]) else float("nan")
+    cor_raw = float(np.corrcoef(df_c[pre_col].to_numpy(dtype=float), df_c[post_col].to_numpy(dtype=float))[0, 1])
+    return {
+        "intercept": icpt,
+        "beta_pre": slope,
+        "implied_r_eff": r_eff,
+        "raw_cor_pre_post": cor_raw,
+    }
+
+
+def fit_arm_meta(
+    df_a: pd.DataFrame,
+    y_col: str,
+    v_col: str,
+    X: np.ndarray | None = None,
+    param_index: int = 0,
+    rho: float = 0.6,
+) -> dict[str, Any]:
+    """Arm-level CHE-REML+CR2 with sampling covariance blocked strictly by arm_uid."""
+    return fit_clustered_meta(
+        df_a[y_col].to_numpy(dtype=float),
+        df_a[v_col].to_numpy(dtype=float),
+        df_a["study_id"].to_numpy(),
+        X=X, rho=rho, param_index=param_index,
+        arm_uid=df_a["arm_uid"].to_numpy(),
+    )
+
+
+def run_loso(df_c: pd.DataFrame, metric: str) -> dict[str, Any]:
     ests = []
     for st in df_c["study_id"].unique():
         sub = df_c[df_c["study_id"] != st]
-        res = fit_c(sub, y_col, v_col, cov_col)
-        ests.append((st, str(df_c.loc[df_c["study_id"] == st, "study_label"].iloc[0]), res["est"]))
-    df_l = pd.DataFrame(ests, columns=["study_id", "study_label", "est_without"])
-    mn, mx = df_l.loc[df_l["est_without"].idxmin()], df_l.loc[df_l["est_without"].idxmax()]
-    return {"min_est": float(mn["est_without"]), "min_dropped": str(mn["study_label"]), "max_est": float(mx["est_without"]), "max_dropped": str(mx["study_label"])}
+        res = fit_c(sub, metric)
+        ests.append((st, str(df_c.loc[df_c["study_id"] == st, "study_label"].iloc[0]), res["est"], res["p_value"]))
+    df_l = pd.DataFrame(ests, columns=["study_id", "study_label", "est_without", "p_without"])
+    mn = df_l.loc[df_l["est_without"].idxmin()]
+    mx = df_l.loc[df_l["est_without"].idxmax()]
+    return {
+        "min_est": float(mn["est_without"]), "min_dropped": str(mn["study_label"]), "min_p": float(mn["p_without"]),
+        "max_est": float(mx["est_without"]), "max_dropped": str(mx["study_label"]), "max_p": float(mx["p_without"]),
+    }
+
+
+def build_table_s1(p_act: pd.DataFrame, r_act: pd.DataFrame, p_c: pd.DataFrame, r_c: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for ds_name, act_df, c_df, dose_unit in [
+        ("pelland_volume", p_act, p_c, "sets/wk"),
+        ("robinson_rir", r_act, r_c, "avg RIR"),
+    ]:
+        for sid, gc in c_df.groupby("study_id", sort=False):
+            ga = act_df[act_df["study_id"].astype(str) == str(sid)]
+            notes = "; ".join(sorted({n for n in ga["audit_note"].astype(str).unique() if n}))
+            measures = "; ".join(sorted(gc["measure"].astype(str).unique()))
+            dims = "; ".join(sorted(gc["outcome_dim"].astype(str).unique()))
+            strata = "; ".join(sorted(gc["stratum_id"].astype(str).unique()))
+            d_min = float(min(gc["dose_low"].min(), gc["dose_high"].min()))
+            d_max = float(max(gc["dose_low"].max(), gc["dose_high"].max()))
+            sw72 = bool(gc["swelling_safe_72h"].all()) if ds_name == "pelland_volume" else ""
+            sreq = "; ".join(sorted({x for x in gc["set_rep_equated"].astype(str).unique() if x})) if ds_name == "robinson_rir" else ""
+            rows.append({
+                "dataset": ds_name,
+                "study_id": str(sid),
+                "study_label": str(gc["study_label"].iloc[0]),
+                "lab_id": str(gc["lab_id"].iloc[0]),
+                "design": str(gc["design"].iloc[0]),
+                "is_paired_limbs": bool(gc["is_paired_limbs"].any()),
+                "strata": strata,
+                "train_status": str(gc["train_status"].iloc[0]),
+                "weeks": float(gc["weeks"].iloc[0]),
+                "n_min": int(min(gc["n_high"].min(), gc["n_low"].min())),
+                "n_max": int(max(gc["n_high"].max(), gc["n_low"].max())),
+                "k_contrasts": int(len(gc)),
+                "dose_unit": dose_unit,
+                "dose_min": round(d_min, 2),
+                "dose_max": round(d_max, 2),
+                "outcome_dim": dims,
+                "measures": measures,
+                "set_rep_equated": sreq,
+                "swelling_safe_72h": sw72,
+                "audit_notes": notes,
+            })
+    return pd.DataFrame(rows)
 
 
 def main() -> None:
     TABLES_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
-    p_act, p_ctrl, p_r_emp = load_pelland()
-    r_act, r_r_emp = load_robinson()
+    p_act, p_ctrl, p_r_emp, p_r_dim_map, p_r_dim_n = load_pelland()
+    r_act, r_r_emp, r_r_dim_map, r_r_dim_n = load_robinson()
     p_cv_med = float((p_act["pre.sd"] / p_act["pre.mean"]).median())
     r_cv_med = float((r_act["pre.sd"] / r_act["pre.mean"]).median())
+    p_cv_by_dim = {k: float((g["pre.sd"] / g["pre.mean"]).median()) for k, g in p_act.groupby("outcome_dim")}
+    r_cv_by_dim = {k: float((g["pre.sd"] / g["pre.mean"]).median()) for k, g in r_act.groupby("outcome_dim")}
 
     p_arm = compute_arm_effects(p_act)
     r_arm = compute_arm_effects(r_act)
@@ -602,171 +1051,237 @@ def main() -> None:
     p_arm.to_csv(TABLES_DIR / "pelland_arms.csv", index=False)
     r_arm.to_csv(TABLES_DIR / "robinson_arms.csv", index=False)
 
+    table_s1 = build_table_s1(p_act, r_act, p_c, r_c)
+    table_s1.to_csv(TABLES_DIR / "table_s1_study_characteristics.csv", index=False)
+
     summary: dict[str, Any] = {
         "meta": {
-            "pelland_r_emp": p_r_emp, "robinson_r_emp": r_r_emp,
+            "pelland_r_emp": p_r_emp, "pelland_r_valid_n": int(p_act["ri_raw"].notna().sum()),
+            "pelland_r_by_dim": p_r_dim_map, "pelland_r_by_dim_n": p_r_dim_n,
+            "pelland_controls_excluded": int(len(p_ctrl)),
+            "robinson_r_emp": r_r_emp, "robinson_r_valid_n": int(r_act["ri_raw"].notna().sum()),
+            "robinson_r_by_dim": r_r_dim_map, "robinson_r_by_dim_n": r_r_dim_n,
             "pelland_cv_pre_median": p_cv_med, "robinson_cv_pre_median": r_cv_med,
-            "pelland_cv_by_dim": {k: float((g["pre.sd"] / g["pre.mean"]).median()) for k, g in p_act.groupby("outcome_dim")},
-            "robinson_cv_by_dim": {k: float((g["pre.sd"] / g["pre.mean"]).median()) for k, g in r_act.groupby("outcome_dim")},
+            "pelland_cv_by_dim": p_cv_by_dim, "robinson_cv_by_dim": r_cv_by_dim,
             "pelland_duplicate_arm_rows": p_dups, "robinson_duplicate_arm_rows": r_dups,
+            "pelland_J": int(p_c["study_id"].nunique()), "pelland_k": int(len(p_c)),
+            "robinson_J": int(r_c["study_id"].nunique()), "robinson_k": int(len(r_c)),
+            "pelland_n_paired_contrasts": int(p_c["is_paired_limbs"].sum()),
+            "robinson_n_paired_contrasts": int(r_c["is_paired_limbs"].sum()),
+            "pelland_median_abs_delta_dose": float(p_c["abs_delta_dose"].median()),
+            "pelland_min_abs_delta_dose": float(p_c["abs_delta_dose"].min()),
+            "pelland_max_abs_delta_dose": float(p_c["abs_delta_dose"].max()),
+            "robinson_median_abs_delta_dose": float(r_c["abs_delta_dose"].median()),
+            "robinson_min_abs_delta_dose": float(r_c["abs_delta_dose"].min()),
+            "robinson_max_abs_delta_dose": float(r_c["abs_delta_dose"].max()),
         },
         "primary": {"pelland": {}, "robinson": {}},
         "extreme_arm": {"pelland": {}, "robinson": {}},
+        "ancova": {"pelland": {}, "robinson": {}},
         "delta_sd_direct": {},
         "implied_excess_sd_ir_pct": {},
         "dose_origin_regression": {},
         "protocol_sec5_arm_continuous": {},
         "hypotheses": {},
+        "hypotheses_d_lnVR": {},
         "mean_variance_regression": {},
         "arm_buckets": {},
         "sensitivity_d_lnCVR": {"pelland": [], "robinson": []},
         "sensitivity_d_lnVR": {"pelland": [], "robinson": []},
     }
 
-    for metric, vcol, ccol in [
-        ("lnVR_post", "v_lnVR_post", "cov_ref_lnVR_post"),
-        ("lnCVR_post", "v_lnCVR_post", "cov_ref_lnCVR_post"),
-        ("d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR"),
-        ("d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR"),
-        ("d_lnRR", "v_d_lnRR", "cov_ref_d_lnRR"),
-    ]:
-        summary["primary"]["pelland"][metric] = fit_c(p_c, metric, vcol, ccol)
-        summary["primary"]["robinson"][metric] = fit_c(r_c, metric, vcol, ccol)
-        summary["extreme_arm"]["pelland"][metric] = fit_c(p_ext, metric, vcol, None)
-        summary["extreme_arm"]["robinson"][metric] = fit_c(r_ext, metric, vcol, None)
+    for metric in ["lnVR_post", "lnCVR_post", "d_lnVR", "d_lnCVR", "d_lnRR"]:
+        summary["primary"]["pelland"][metric] = fit_c(p_c, metric)
+        summary["primary"]["robinson"][metric] = fit_c(r_c, metric)
+        summary["extreme_arm"]["pelland"][metric] = fit_c(p_ext, metric)
+        summary["extreme_arm"]["robinson"][metric] = fit_c(r_ext, metric)
 
-    # Excess SD_IR strictly on the Delta-lnVR scale
+    # ANCOVA sensitivity (lnVR_post ~ 1 + lnVR_pre; lnCVR_post ~ 1 + lnCVR_pre)
+    for ds, df_c in [("pelland", p_c), ("robinson", r_c)]:
+        summary["ancova"][ds]["lnVR"] = fit_ancova(df_c, "lnVR_post", "lnVR_pre")
+        summary["ancova"][ds]["lnCVR"] = fit_ancova(df_c, "lnCVR_post", "lnCVR_pre")
+
+    # Implied excess SD_IR bounds (overall and dimensionality-stratified, on Delta-lnVR scale)
+    p_u = summary["primary"]["pelland"]["d_lnVR"]["ci_high"]
+    r_u = summary["primary"]["robinson"]["d_lnVR"]["ci_high"]
+    p_u_1d = fit_c(p_c[p_c["outcome_dim"] == "1D_thickness"], "d_lnVR")["ci_high"]
+    p_u_2d = fit_c(p_c[p_c["outcome_dim"] == "2D_CSA_or_3D_vol"], "d_lnVR")["ci_high"]
+    r_u_1d = fit_c(r_c[r_c["outcome_dim"] == "1D_thickness"], "d_lnVR")["ci_high"]
+    r_u_2d = fit_c(r_c[r_c["outcome_dim"] == "2D_CSA_or_3D_vol"], "d_lnVR")["ci_high"]
+
     summary["implied_excess_sd_ir_pct"] = {
-        "pelland_overall_d_lnVR_upper": implied_excess_sd_ir_pct(p_cv_med, summary["primary"]["pelland"]["d_lnVR"]["ci_high"]),
-        "robinson_overall_d_lnVR_upper": implied_excess_sd_ir_pct(r_cv_med, summary["primary"]["robinson"]["d_lnVR"]["ci_high"]),
+        "pelland_overall_d_lnVR_upper": implied_excess_sd_ir_pct(p_cv_med, p_u),
+        "pelland_1D_using_overall_U": implied_excess_sd_ir_pct(p_cv_by_dim["1D_thickness"], p_u),
+        "pelland_2D3D_using_overall_U": implied_excess_sd_ir_pct(p_cv_by_dim["2D_CSA_or_3D_vol"], p_u),
+        "pelland_1D_using_subset_U": implied_excess_sd_ir_pct(p_cv_by_dim["1D_thickness"], p_u_1d),
+        "pelland_2D3D_using_subset_U": implied_excess_sd_ir_pct(p_cv_by_dim["2D_CSA_or_3D_vol"], p_u_2d),
+        "robinson_overall_d_lnVR_upper": implied_excess_sd_ir_pct(r_cv_med, r_u),
+        "robinson_1D_using_overall_U": implied_excess_sd_ir_pct(r_cv_by_dim["1D_thickness"], r_u),
+        "robinson_2D3D_using_overall_U": implied_excess_sd_ir_pct(r_cv_by_dim["2D_CSA_or_3D_vol"], r_u),
+        "robinson_1D_using_subset_U": implied_excess_sd_ir_pct(r_cv_by_dim["1D_thickness"], r_u_1d),
+        "robinson_2D3D_using_subset_U": implied_excess_sd_ir_pct(r_cv_by_dim["2D_CSA_or_3D_vol"], r_u_2d),
         "delta_lnVR_for_2pct_excess_pelland": float(np.log(np.sqrt(p_cv_med ** 2 + 0.02 ** 2) / p_cv_med)),
         "delta_lnVR_for_3pct_excess_pelland": float(np.log(np.sqrt(p_cv_med ** 2 + 0.03 ** 2) / p_cv_med)),
+        "delta_lnVR_for_2pct_excess_robinson": float(np.log(np.sqrt(r_cv_med ** 2 + 0.02 ** 2) / r_cv_med)),
         "delta_lnVR_for_3pct_excess_robinson": float(np.log(np.sqrt(r_cv_med ** 2 + 0.03 ** 2) / r_cv_med)),
     }
 
     # Direct change-score SD ratio
-    summary["delta_sd_direct"]["pelland"] = fit_c(p_c[p_c["lnVR_delta"].notna()], "lnVR_delta", "v_lnVR_delta", "cov_ref_lnVR_post")
-    summary["delta_sd_direct"]["robinson"] = fit_c(r_c[r_c["lnVR_delta"].notna()], "lnVR_delta", "v_lnVR_delta", "cov_ref_lnVR_post")
+    summary["delta_sd_direct"]["pelland"] = fit_c(p_c[p_c["lnVR_delta"].notna()], "lnVR_delta")
+    summary["delta_sd_direct"]["robinson"] = fit_c(r_c[r_c["lnVR_delta"].notna()], "lnVR_delta")
 
     # Through-the-origin dose-standardized regressions (Delta-dose = 0 -> 0)
     Xp_o = (p_c["abs_delta_dose"].to_numpy() / 10.0)[:, None]
     Xp_log2 = np.log2(p_c["dose_high"].to_numpy() / p_c["dose_low"].to_numpy())[:, None]
     Xr_o = (r_c["abs_delta_dose"].to_numpy() / 3.0)[:, None]
-    summary["dose_origin_regression"]["pelland_d_lnVR_per_10sets"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_o, param_index=0)
-    summary["dose_origin_regression"]["pelland_d_lnCVR_per_10sets"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_o, param_index=0)
-    summary["dose_origin_regression"]["pelland_d_lnVR_per_doubling"] = fit_c(p_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xp_log2, param_index=0)
-    summary["dose_origin_regression"]["pelland_d_lnCVR_per_doubling"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xp_log2, param_index=0)
-    summary["dose_origin_regression"]["robinson_d_lnVR_per_3rir"] = fit_c(r_c, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR", X=Xr_o, param_index=0)
-    summary["dose_origin_regression"]["robinson_d_lnCVR_per_3rir"] = fit_c(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=Xr_o, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnVR_per_10sets"] = fit_c(p_c, "d_lnVR", X=Xp_o, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnCVR_per_10sets"] = fit_c(p_c, "d_lnCVR", X=Xp_o, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnVR_per_doubling"] = fit_c(p_c, "d_lnVR", X=Xp_log2, param_index=0)
+    summary["dose_origin_regression"]["pelland_d_lnCVR_per_doubling"] = fit_c(p_c, "d_lnCVR", X=Xp_log2, param_index=0)
+    summary["dose_origin_regression"]["robinson_d_lnVR_per_3rir"] = fit_c(r_c, "d_lnVR", X=Xr_o, param_index=0)
+    summary["dose_origin_regression"]["robinson_d_lnCVR_per_3rir"] = fit_c(r_c, "d_lnCVR", X=Xr_o, param_index=0)
 
-    # Continuous arm-level regressions adjusted for weeks & train.status
-    X_pa = np.column_stack([np.ones(len(p_arm)), p_arm["sets.week.fractional"].to_numpy(dtype=float) / 10.0, p_arm["weeks"].to_numpy(dtype=float) / 10.0, (p_arm["train.status"].str.lower() == "trained").astype(float).to_numpy()])
-    X_ra = np.column_stack([np.ones(len(r_arm)), -r_arm["avg.rir"].to_numpy(dtype=float) / 3.0, r_arm["weeks"].to_numpy(dtype=float) / 10.0, (r_arm["train.status"].str.lower() == "trained").astype(float).to_numpy()])
-    summary["protocol_sec5_arm_continuous"]["pelland_lnVR_per_10sets"] = fit_clustered_meta(p_arm["lnVR_paired"].to_numpy(), p_arm["v_lnVR_paired"].to_numpy(), p_arm["study_id"].to_numpy(), X=X_pa, param_index=1)
-    summary["protocol_sec5_arm_continuous"]["pelland_lnCVR_per_10sets"] = fit_clustered_meta(p_arm["lnCVR_paired"].to_numpy(), p_arm["v_lnCVR_paired"].to_numpy(), p_arm["study_id"].to_numpy(), X=X_pa, param_index=1)
-    summary["protocol_sec5_arm_continuous"]["robinson_lnVR_per_3rir"] = fit_clustered_meta(r_arm["lnVR_paired"].to_numpy(), r_arm["v_lnVR_paired"].to_numpy(), r_arm["study_id"].to_numpy(), X=X_ra, param_index=1)
-    summary["protocol_sec5_arm_continuous"]["robinson_lnCVR_per_3rir"] = fit_clustered_meta(r_arm["lnCVR_paired"].to_numpy(), r_arm["v_lnCVR_paired"].to_numpy(), r_arm["study_id"].to_numpy(), X=X_ra, param_index=1)
+    # Continuous arm-level regressions with sampling covariance blocked strictly by arm_uid
+    X_pa = np.column_stack([
+        np.ones(len(p_arm)),
+        p_arm["sets.week.fractional"].to_numpy(dtype=float) / 10.0,
+        p_arm["weeks"].to_numpy(dtype=float) / 10.0,
+        (p_arm["train.status"].str.lower() == "trained").astype(float).to_numpy(),
+    ])
+    X_ra = np.column_stack([
+        np.ones(len(r_arm)),
+        -r_arm["avg.rir"].to_numpy(dtype=float) / 3.0,
+        r_arm["weeks"].to_numpy(dtype=float) / 10.0,
+        (r_arm["train.status"].str.lower() == "trained").astype(float).to_numpy(),
+    ])
+    summary["protocol_sec5_arm_continuous"]["pelland_lnVR_per_10sets"] = fit_arm_meta(p_arm, "lnVR_paired", "v_lnVR_paired", X=X_pa, param_index=1)
+    summary["protocol_sec5_arm_continuous"]["pelland_lnCVR_per_10sets"] = fit_arm_meta(p_arm, "lnCVR_paired", "v_lnCVR_paired", X=X_pa, param_index=1)
+    summary["protocol_sec5_arm_continuous"]["robinson_lnVR_per_3rir"] = fit_arm_meta(r_arm, "lnVR_paired", "v_lnVR_paired", X=X_ra, param_index=1)
+    summary["protocol_sec5_arm_continuous"]["robinson_lnCVR_per_3rir"] = fit_arm_meta(r_arm, "lnCVR_paired", "v_lnCVR_paired", X=X_ra, param_index=1)
 
-    # H1 (strictly cross_18 vs <=15, logging intermediate count)
+    # H1-H4 symmetrically on BOTH d_lnCVR and d_lnVR
     p_cross18 = p_c[(p_c["dose_high"] >= 18) & (p_c["dose_low"] < 18)]
     p_le15 = p_c[p_c["dose_high"] <= 15]
     p_h1_both = p_c[((p_c["dose_high"] >= 18) & (p_c["dose_low"] < 18)) | (p_c["dose_high"] <= 15)]
     summary["meta"]["pelland_h1_intermediate_contrasts"] = int(len(p_c) - len(p_h1_both))
-    summary["hypotheses"]["H1_volume_cross_18"] = fit_c(p_cross18, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
-    summary["hypotheses"]["H1_volume_within_le15"] = fit_c(p_le15, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
     X_h1 = np.column_stack([np.ones(len(p_h1_both)), ((p_h1_both["dose_high"] >= 18) & (p_h1_both["dose_low"] < 18)).astype(float).to_numpy()])
-    summary["hypotheses"]["H1_cross18_minus_le15"] = fit_c(p_h1_both, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=X_h1, param_index=1)
 
-    # H2 (direct 0-1 vs 2-5 RIR pairs, avoiding lowest-dose reference exclusion)
     r_fat_direct = build_direct_rir_fatigue_pairs(r_act)
     r_fat_direct.to_csv(TABLES_DIR / "robinson_h2_direct_pairs.csv", index=False)
-    summary["hypotheses"]["H2_rir_fatigue_direct_0_1_vs_2_5"] = fit_c(r_fat_direct, "d_lnCVR", "v_d_lnCVR", None)
-    summary["hypotheses"]["H2_rir_strict_0_vs_gt0"] = fit_c(r_c[(r_c["dose_high"] == 0.0) & (r_c["dose_low"] > 0.0)], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
-    summary["hypotheses"]["H2_rir_stim_le5_vs_gt5"] = fit_c(r_c[(r_c["dose_high"] <= 5.0) & (r_c["dose_low"] > 5.0)], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
+    r_fat_no_n3 = r_fat_direct[(r_fat_direct["n_high"] > 3) & (r_fat_direct["n_low"] > 3)]
+    summary["meta"]["robinson_h2_excluded_1_to_2_rir_arms"] = int(((r_act["avg.rir"] > 1.0) & (r_act["avg.rir"] < 2.0)).sum())
 
-    # H3 & H4
-    summary["hypotheses"]["H3_pelland_ge72h"] = fit_c(p_c[p_c["swelling_safe_72h"]], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
-    summary["hypotheses"]["H3_pelland_lt72h_known"] = fit_c(p_c[(~p_c["swelling_safe_72h"]) & (~p_c["swelling_not_reported"])], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
     X_sw = np.column_stack([np.ones(len(p_c)), p_c["swelling_safe_72h"].astype(float).to_numpy()])
-    summary["hypotheses"]["H3_pelland_72h_vs_other"] = fit_c(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=X_sw, param_index=1)
 
-    for ds_name, df_c in [("pelland", p_c), ("robinson", r_c)]:
-        summary["hypotheses"][f"H4_{ds_name}_trained"] = fit_c(df_c[df_c["train_status"] == "trained"], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
-        summary["hypotheses"][f"H4_{ds_name}_untrained"] = fit_c(df_c[df_c["train_status"] == "untrained"], "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")
-        X_tr = np.column_stack([np.ones(len(df_c)), (df_c["train_status"] == "trained").astype(float).to_numpy()])
-        summary["hypotheses"][f"H4_{ds_name}_trained_minus_untrained"] = fit_c(df_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR", X=X_tr, param_index=1)
+    for out_key, target_dict in [("d_lnCVR", summary["hypotheses"]), ("d_lnVR", summary["hypotheses_d_lnVR"])]:
+        target_dict["H1_volume_cross_18"] = fit_c(p_cross18, out_key)
+        target_dict["H1_volume_within_le15"] = fit_c(p_le15, out_key)
+        target_dict["H1_cross18_minus_le15"] = fit_c(p_h1_both, out_key, X=X_h1, param_index=1)
 
-    # Explicit-dummy FE mean-variance regression
+        target_dict["H2_rir_fatigue_direct_0_1_vs_2_5"] = fit_c(r_fat_direct, out_key)
+        target_dict["H2_rir_fatigue_direct_excl_n3"] = fit_c(r_fat_no_n3, out_key)
+        target_dict["H2_rir_strict_0_vs_gt0"] = fit_c(r_c[(r_c["dose_high"] == 0.0) & (r_c["dose_low"] > 0.0)], out_key)
+        target_dict["H2_rir_stim_le5_vs_gt5"] = fit_c(r_c[(r_c["dose_high"] <= 5.0) & (r_c["dose_low"] > 5.0)], out_key)
+
+        target_dict["H3_pelland_ge72h"] = fit_c(p_c[p_c["swelling_safe_72h"]], out_key)
+        target_dict["H3_pelland_lt72h_known"] = fit_c(p_c[(~p_c["swelling_safe_72h"]) & (~p_c["swelling_not_reported"])], out_key)
+        target_dict["H3_pelland_72h_vs_other"] = fit_c(p_c, out_key, X=X_sw, param_index=1)
+
+        for ds_name, df_c in [("pelland", p_c), ("robinson", r_c)]:
+            target_dict[f"H4_{ds_name}_trained"] = fit_c(df_c[df_c["train_status"] == "trained"], out_key)
+            target_dict[f"H4_{ds_name}_untrained"] = fit_c(df_c[df_c["train_status"] == "untrained"], out_key)
+            X_tr = np.column_stack([np.ones(len(df_c)), (df_c["train_status"] == "trained").astype(float).to_numpy()])
+            target_dict[f"H4_{ds_name}_trained_minus_untrained"] = fit_c(df_c, out_key, X=X_tr, param_index=1)
+
+    # Explicit-dummy FE mean-variance regression (symmetric CR2)
     summary["mean_variance_regression"]["pelland_per_10sets"] = arm_mean_variance_regression(p_act, "sets.week.fractional", 10.0)
     summary["mean_variance_regression"]["robinson_per_3rir"] = arm_mean_variance_regression(r_act, "avg.rir", -3.0)
 
-    # Arm buckets for plots (both lnRR, lnVR, lnCVR)
-    for label, mask in [("<=5", p_arm["sets.week.fractional"] <= 5), ("6-15", (p_arm["sets.week.fractional"] > 5) & (p_arm["sets.week.fractional"] <= 15)), ("16-17", (p_arm["sets.week.fractional"] > 15) & (p_arm["sets.week.fractional"] < 18)), (">=18", p_arm["sets.week.fractional"] >= 18)]:
+    # Arm buckets with sampling covariance blocked strictly by arm_uid
+    for label, mask in [
+        ("<=5", p_arm["sets.week.fractional"] <= 5),
+        ("6-15", (p_arm["sets.week.fractional"] > 5) & (p_arm["sets.week.fractional"] <= 15)),
+        ("16-17", (p_arm["sets.week.fractional"] > 15) & (p_arm["sets.week.fractional"] < 18)),
+        (">=18", p_arm["sets.week.fractional"] >= 18),
+    ]:
         sub = p_arm[mask]
         summary["arm_buckets"].setdefault("pelland", []).append({
             "bucket": label,
-            "lnRR": fit_clustered_meta(sub["lnRR_paired"].to_numpy(), sub["v_lnRR_paired"].to_numpy(), sub["study_id"].to_numpy()),
-            "lnVR": fit_clustered_meta(sub["lnVR_paired"].to_numpy(), sub["v_lnVR_paired"].to_numpy(), sub["study_id"].to_numpy()),
-            "lnCVR": fit_clustered_meta(sub["lnCVR_paired"].to_numpy(), sub["v_lnCVR_paired"].to_numpy(), sub["study_id"].to_numpy()),
+            "lnRR": fit_arm_meta(sub, "lnRR_paired", "v_lnRR_paired"),
+            "lnVR": fit_arm_meta(sub, "lnVR_paired", "v_lnVR_paired"),
+            "lnCVR": fit_arm_meta(sub, "lnCVR_paired", "v_lnCVR_paired"),
         })
-    for label, mask in [("0 RIR", r_arm["avg.rir"] == 0), ("0.1-2 RIR", (r_arm["avg.rir"] > 0) & (r_arm["avg.rir"] <= 2)), ("2.1-5 RIR", (r_arm["avg.rir"] > 2) & (r_arm["avg.rir"] <= 5)), ("5.1-10 RIR", (r_arm["avg.rir"] > 5) & (r_arm["avg.rir"] <= 10)), (">10 RIR", r_arm["avg.rir"] > 10)]:
+    for label, mask in [
+        ("0 RIR", r_arm["avg.rir"] == 0),
+        ("0.1-2 RIR", (r_arm["avg.rir"] > 0) & (r_arm["avg.rir"] <= 2)),
+        ("2.1-5 RIR", (r_arm["avg.rir"] > 2) & (r_arm["avg.rir"] <= 5)),
+        ("5.1-10 RIR", (r_arm["avg.rir"] > 5) & (r_arm["avg.rir"] <= 10)),
+        (">10 RIR", r_arm["avg.rir"] > 10),
+    ]:
         sub = r_arm[mask]
         summary["arm_buckets"].setdefault("robinson", []).append({
             "bucket": label,
-            "lnRR": fit_clustered_meta(sub["lnRR_paired"].to_numpy(), sub["v_lnRR_paired"].to_numpy(), sub["study_id"].to_numpy()),
-            "lnVR": fit_clustered_meta(sub["lnVR_paired"].to_numpy(), sub["v_lnVR_paired"].to_numpy(), sub["study_id"].to_numpy()),
-            "lnCVR": fit_clustered_meta(sub["lnCVR_paired"].to_numpy(), sub["v_lnCVR_paired"].to_numpy(), sub["study_id"].to_numpy()),
+            "lnRR": fit_arm_meta(sub, "lnRR_paired", "v_lnRR_paired"),
+            "lnVR": fit_arm_meta(sub, "lnVR_paired", "v_lnVR_paired"),
+            "lnCVR": fit_arm_meta(sub, "lnCVR_paired", "v_lnCVR_paired"),
         })
 
-    # Sensitivity tables for BOTH d_lnCVR and d_lnVR (including n >= 8 and outcome_dim!)
+    # Sensitivity tables for BOTH d_lnCVR and d_lnVR (including modality-stratified r & row-level r)
+    p_c_rdim, _ = build_common_ref_contrasts(p_act, "sets.week.fractional", True, "design", r_col="ri_dim")
+    p_c_rrow, _ = build_common_ref_contrasts(p_act, "sets.week.fractional", True, "design", r_col="ri_row_wins")
     p_specs = [
-        ("Primary (Common-ref, r=emp)", p_c, "cov_ref_"),
-        ("Extreme-arm (zero shared arms)", p_ext, None),
-        ("Between-subject only", p_c[p_c["design"] == "between"], "cov_ref_"),
-        ("Arm n >= 8 only", p_c[(p_c["n_high"] >= 8) & (p_c["n_low"] >= 8)], "cov_ref_"),
-        ("Arm n >= 12 only", p_c[(p_c["n_high"] >= 12) & (p_c["n_low"] >= 12)], "cov_ref_"),
-        ("Whole-muscle imaging only", p_c[p_c["whole_muscle"]], "cov_ref_"),
-        ("1D Muscle thickness only", p_c[p_c["outcome_dim"] == "1D_thickness"], "cov_ref_"),
-        ("2D CSA / 3D Volume only", p_c[p_c["outcome_dim"] == "2D_CSA_or_3D_vol"], "cov_ref_"),
-        (">=72h post-session only", p_c[p_c["swelling_safe_72h"]], "cov_ref_"),
+        ("Primary (Common-ref, r=emp)", p_c),
+        ("Extreme-arm (zero shared arms)", p_ext),
+        ("Between-subject only", p_c[p_c["design"] == "between"]),
+        ("Arm n >= 8 only", p_c[(p_c["n_high"] >= 8) & (p_c["n_low"] >= 8)]),
+        ("Arm n >= 12 only", p_c[(p_c["n_high"] >= 12) & (p_c["n_low"] >= 12)]),
+        ("Whole-muscle imaging only", p_c[p_c["whole_muscle"]]),
+        ("1D Muscle thickness only", p_c[p_c["outcome_dim"] == "1D_thickness"]),
+        ("2D CSA / 3D Volume only", p_c[p_c["outcome_dim"] == "2D_CSA_or_3D_vol"]),
+        (">=72h post-session only", p_c[p_c["swelling_safe_72h"]]),
+        ("Modality-stratified r", p_c_rdim),
+        ("Row-level r (winsorized)", p_c_rrow),
     ]
-    for label, sub, cpref in p_specs:
-        summary["sensitivity_d_lnCVR"]["pelland"].append({"spec": label, **fit_c(sub, "d_lnCVR", "v_d_lnCVR", f"{cpref}d_lnCVR" if cpref else None)})
-        summary["sensitivity_d_lnVR"]["pelland"].append({"spec": label, **fit_c(sub, "d_lnVR", "v_d_lnVR", f"{cpref}d_lnVR" if cpref else None)})
+    for label, sub in p_specs:
+        summary["sensitivity_d_lnCVR"]["pelland"].append({"spec": label, **fit_c(sub, "d_lnCVR")})
+        summary["sensitivity_d_lnVR"]["pelland"].append({"spec": label, **fit_c(sub, "d_lnVR")})
     for r_val in [0.50, 0.70, 0.85, 0.95]:
         c_r, _ = build_common_ref_contrasts(p_act, "sets.week.fractional", True, "design", r_override=r_val)
-        summary["sensitivity_d_lnCVR"]["pelland"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")})
-        summary["sensitivity_d_lnVR"]["pelland"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR")})
+        summary["sensitivity_d_lnCVR"]["pelland"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnCVR")})
+        summary["sensitivity_d_lnVR"]["pelland"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnVR")})
 
+    r_c_rdim, _ = build_common_ref_contrasts(r_act, "avg.rir", False, "within.between.design", r_col="ri_dim")
+    r_c_rrow, _ = build_common_ref_contrasts(r_act, "avg.rir", False, "within.between.design", r_col="ri_row_wins")
     r_specs = [
-        ("Primary (Common-ref, r=emp)", r_c, "cov_ref_"),
-        ("Extreme-arm (zero shared arms)", r_ext, None),
-        ("Between-subject only", r_c[r_c["design"] == "between"], "cov_ref_"),
-        ("Arm n >= 8 only", r_c[(r_c["n_high"] >= 8) & (r_c["n_low"] >= 8)], "cov_ref_"),
-        ("Arm n >= 12 only", r_c[(r_c["n_high"] >= 12) & (r_c["n_low"] >= 12)], "cov_ref_"),
-        ("Whole-muscle imaging only", r_c[r_c["whole_muscle"]], "cov_ref_"),
-        ("1D Muscle thickness only", r_c[r_c["outcome_dim"] == "1D_thickness"], "cov_ref_"),
-        ("2D CSA / 3D Volume only", r_c[r_c["outcome_dim"] == "2D_CSA_or_3D_vol"], "cov_ref_"),
-        ("Set-equated only", r_c[r_c["set_rep_equated"] == "set"], "cov_ref_"),
-        ("Rep-equated only", r_c[r_c["set_rep_equated"] == "rep"], "cov_ref_"),
+        ("Primary (Common-ref, r=emp)", r_c),
+        ("Extreme-arm (zero shared arms)", r_ext),
+        ("Between-subject only", r_c[r_c["design"] == "between"]),
+        ("Arm n >= 8 only", r_c[(r_c["n_high"] >= 8) & (r_c["n_low"] >= 8)]),
+        ("Arm n >= 12 only", r_c[(r_c["n_high"] >= 12) & (r_c["n_low"] >= 12)]),
+        ("Whole-muscle imaging only", r_c[r_c["whole_muscle"]]),
+        ("1D Muscle thickness only", r_c[r_c["outcome_dim"] == "1D_thickness"]),
+        ("2D CSA / 3D Volume only", r_c[r_c["outcome_dim"] == "2D_CSA_or_3D_vol"]),
+        ("Set-equated only", r_c[r_c["set_rep_equated"] == "set"]),
+        ("Rep-equated only", r_c[r_c["set_rep_equated"] == "rep"]),
+        ("Modality-stratified r", r_c_rdim),
+        ("Row-level r (winsorized)", r_c_rrow),
     ]
-    for label, sub, cpref in r_specs:
-        summary["sensitivity_d_lnCVR"]["robinson"].append({"spec": label, **fit_c(sub, "d_lnCVR", "v_d_lnCVR", f"{cpref}d_lnCVR" if cpref else None)})
-        summary["sensitivity_d_lnVR"]["robinson"].append({"spec": label, **fit_c(sub, "d_lnVR", "v_d_lnVR", f"{cpref}d_lnVR" if cpref else None)})
+    for label, sub in r_specs:
+        summary["sensitivity_d_lnCVR"]["robinson"].append({"spec": label, **fit_c(sub, "d_lnCVR")})
+        summary["sensitivity_d_lnVR"]["robinson"].append({"spec": label, **fit_c(sub, "d_lnVR")})
     for r_val in [0.50, 0.70, 0.85, 0.95]:
         c_r, _ = build_common_ref_contrasts(r_act, "avg.rir", False, "within.between.design", r_override=r_val)
-        summary["sensitivity_d_lnCVR"]["robinson"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR")})
-        summary["sensitivity_d_lnVR"]["robinson"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnVR", "v_d_lnVR", "cov_ref_d_lnVR")})
+        summary["sensitivity_d_lnCVR"]["robinson"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnCVR")})
+        summary["sensitivity_d_lnVR"]["robinson"].append({"spec": f"r = {r_val:.2f}", **fit_c(c_r, "d_lnVR")})
 
     summary["loso"] = {
-        "pelland_d_lnCVR": run_loso(p_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR"),
-        "robinson_d_lnCVR": run_loso(r_c, "d_lnCVR", "v_d_lnCVR", "cov_ref_d_lnCVR"),
+        "pelland_d_lnVR": run_loso(p_c, "d_lnVR"),
+        "pelland_d_lnCVR": run_loso(p_c, "d_lnCVR"),
+        "robinson_d_lnVR": run_loso(r_c, "d_lnVR"),
+        "robinson_d_lnCVR": run_loso(r_c, "d_lnCVR"),
     }
 
-    # Programmatic study overlap check on full normalized author string + 4-digit year + fuzzy same-year near-matches
-    import difflib
-    import re
-
+    # Programmatic study overlap check
     def norm_author_year(lbl: str) -> tuple[str, str]:
         s = re.sub(r"[^a-z0-9\s]", " ", str(lbl).lower())
         toks = s.split()
@@ -799,24 +1314,20 @@ def main() -> None:
         json.dump(summary, f, indent=2)
 
     print("=== ANALYSIS COMPLETE ===")
-    print(f"r_emp (post-filter): Pelland={p_r_emp:.3f} (CV_pre={p_cv_med:.3f}), Robinson={r_r_emp:.3f} (CV_pre={r_cv_med:.3f})")
-    print("CV_pre by dim — Pelland:", summary["meta"]["pelland_cv_by_dim"], "| Robinson:", summary["meta"]["robinson_cv_by_dim"])
+    print(f"Pelland: J={summary['meta']['pelland_J']}, k={summary['meta']['pelland_k']}, r_emp={p_r_emp:.4f} (active n={summary['meta']['pelland_r_valid_n']}), CV_pre={p_cv_med:.4f}")
+    print(f"Robinson: J={summary['meta']['robinson_J']}, k={summary['meta']['robinson_k']}, r_emp={r_r_emp:.4f} (n={summary['meta']['robinson_r_valid_n']}), CV_pre={r_cv_med:.4f}")
     for ds in ["pelland", "robinson"]:
         print(f"\n--- PRIMARY ({ds.upper()}) ---")
-        for m in ["d_lnVR", "d_lnCVR", "d_lnRR"]:
+        for m in ["lnVR_post", "lnCVR_post", "d_lnVR", "d_lnCVR", "d_lnRR"]:
             r = summary["primary"][ds][m]
-            print(f"  {m:8s}: {r['est']:+.4f} [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] (df={r['df_satt']:.1f}, p={r['p_value']:.4f}, tau={r['tau_total']:.3f})")
-    print("\n--- THROUGH-THE-ORIGIN DOSE REGRESSION ---")
-    for k, r in summary["dose_origin_regression"].items():
-        print(f"  {k:30s}: {r['est']:+.4f} [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] (df={r['df_satt']:.1f}, p={r['p_value']:.4f})")
-    print("\n--- EXPLICIT-DUMMY FE MEAN-VARIANCE REGRESSION (CR2) ---")
-    for k, mv in summary["mean_variance_regression"].items():
-        bm, bd = mv["beta_ln_mean_post"], mv["beta_dose_per_unit"]
-        print(f"  {k:20s}: beta_lnMean={bm['est']:+.3f} [{bm['ci_low']:+.3f},{bm['ci_high']:+.3f}] (df={bm['df_satt']:.1f}) | beta_dose={bd['est']:+.4f} [{bd['ci_low']:+.4f},{bd['ci_high']:+.4f}] (df={bd['df_satt']:.1f}, p={bd['p_value']:.4f})")
-    print("\n--- FIXED H1 & H2 DIRECT FATIGUE PAIRS ---")
-    for k in ["H1_volume_cross_18", "H1_volume_within_le15", "H1_cross18_minus_le15", "H2_rir_fatigue_direct_0_1_vs_2_5"]:
-        r = summary["hypotheses"][k]
-        print(f"  {k:34s}: {r['est']:+.4f} [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] (df={r['df_satt']:.1f}, p={r['p_value']:.4f}, J={r['J']}, k={r['k']})")
+            print(f"  {m:10s}: {r['est']:+.4f} [{r['ci_low']:+.4f}, {r['ci_high']:+.4f}] (df={r['df_satt']:.2f}, p={r['p_value']:.4f}, tau_s2={r['tau2_study']:.4f}, tau_w2={r['tau2_within']:.4f}, tau={r['tau_total']:.3f}, I2={r['I2_total']:.1f}%)")
+    print("\n--- ANCOVA (lnVR_post ~ lnVR_pre) ---")
+    for ds in ["pelland", "robinson"]:
+        a = summary["ancova"][ds]["lnVR"]
+        print(f"  {ds:8s}: icpt={a['intercept']['est']:+.4f} [{a['intercept']['ci_low']:+.4f}, {a['intercept']['ci_high']:+.4f}] p={a['intercept']['p_value']:.4f} | beta_pre={a['beta_pre']['est']:+.4f} (p={a['beta_pre']['p_value']:.4f}, r_eff={a['implied_r_eff']:.3f})")
+    print("\n--- EXCESS SD_IR (%) ---")
+    for k, val in summary["implied_excess_sd_ir_pct"].items():
+        print(f"  {k:36s}: {val:.4f}")
 
 
 if __name__ == "__main__":

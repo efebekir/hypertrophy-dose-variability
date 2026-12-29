@@ -1,4 +1,4 @@
-"""Convert docs/manuscript.md into a clean academic HTML and typeset PDF via headless Chrome."""
+"""Build docs/manuscript.pdf from docs/manuscript.md."""
 
 from __future__ import annotations
 
@@ -66,12 +66,22 @@ STAT_SUBS = [
     ("β_lnMean", "β<sub>lnMean</sub>"),
     ("β_dose", "β<sub>dose</sub>"),
     ("τ_total", "τ<sub>total</sub>"),
+    ("τ²_lab", "τ²<sub>lab</sub>"),
     ("τ²_study", "τ²<sub>study</sub>"),
     ("τ²_within", "τ²<sub>within</sub>"),
+    ("β_pre", "β<sub>pre</sub>"),
+    ("r_eff", "<em>r</em><sub>eff</sub>"),
+    ("<em>r</em>_eff", "<em>r</em><sub>eff</sub>"),
     ("<em>s</em>_Δ,1", "<em>s</em><sub>Δ,1</sub>"),
     ("<em>s</em>_Δ,2", "<em>s</em><sub>Δ,2</sub>"),
+    ("<em>s</em>₁,post", "<em>s</em><sub>1,post</sub>"),
+    ("<em>s</em>₂,post", "<em>s</em><sub>2,post</sub>"),
+    ("<em>s</em>₁,pre", "<em>s</em><sub>1,pre</sub>"),
+    ("<em>s</em>₂,pre", "<em>s</em><sub>2,pre</sub>"),
     ("s₁,post", "s<sub>1,post</sub>"),
     ("s₂,post", "s<sub>2,post</sub>"),
+    ("s₁,pre", "s<sub>1,pre</sub>"),
+    ("s₂,pre", "s<sub>2,pre</sub>"),
     ("CV₁,post", "CV<sub>1,post</sub>"),
     ("CV₂,post", "CV<sub>2,post</sub>"),
     ("CV₁,pre", "CV<sub>1,pre</sub>"),

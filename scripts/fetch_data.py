@@ -1,4 +1,4 @@
-"""Fetch raw OSF datasets and original R scripts for Pelland et al. (2025) and Robinson et al. (2024)."""
+"""Fetch raw OSF datasets for Pelland et al. (2026) and Robinson et al. (2024)."""
 
 from pathlib import Path
 import urllib.request
@@ -6,7 +6,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent.parent
 
 FILES = {
-    # Pelland et al. (2025), Sports Medicine — https://osf.io/6z3xu/
+    # Pelland et al. (2026), Sports Medicine — https://osf.io/6z3xu/
     "data/raw/pelland_volume/Extracted_Data.xlsx": "https://osf.io/download/86g9r/",
     "data/raw/pelland_volume/1.Setup.R": "https://osf.io/download/2epx9/",
     "data/raw/pelland_volume/5.Sets.Week.Fractional.R": "https://osf.io/download/myuve/",

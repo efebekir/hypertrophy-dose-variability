@@ -1,4 +1,4 @@
-# Raw OSF datasets & full-column derived arm dumps (unspecified OSF licenses — fetch via scripts/fetch_data.py)
+# Raw OSF datasets and derived arm tables (fetch via scripts/fetch_data.py)
 data/raw/
 results/tables/*_arms.csv
 
