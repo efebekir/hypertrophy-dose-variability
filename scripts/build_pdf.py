@@ -14,13 +14,13 @@ PDF_PATH = ROOT / "docs/manuscript.pdf"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 CSS = """
-@page { size: letter; margin: 0.85in 0.9in; }
+@page { size: letter; margin: 0.72in 0.85in; }
 body {
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 10.5pt;
-  line-height: 1.5;
+  font-size: 10pt;
+  line-height: 1.42;
   color: #1a1a1a;
-  max-width: 6.7in;
+  max-width: 6.8in;
   margin: 0 auto;
 }
 h1 { font-size: 16pt; line-height: 1.25; margin: 0 0 8pt 0; color: #111; }
@@ -31,9 +31,12 @@ ul { margin: 4pt 0 10pt 0; padding-left: 18pt; }
 li { margin-bottom: 4pt; }
 code { font-family: "Menlo", "Consolas", monospace; font-size: 9pt; background: #f4f4f4; padding: 1pt 3pt; border-radius: 2pt; }
 hr { border: none; border-top: 1px solid #ddd; margin: 12pt 0; }
-table { width: 100%; border-collapse: collapse; margin: 2pt 0 10pt 0; font-size: 9pt; break-inside: avoid; }
-th, td { border-top: 1px solid #bbb; border-bottom: 1px solid #ddd; padding: 5pt 6pt; text-align: left; vertical-align: top; }
+table { width: 100%; border-collapse: collapse; margin: 2pt 0 10pt 0; font-size: 8.25pt; line-height: 1.3; break-inside: avoid; }
+th, td { border-top: 1px solid #bbb; border-bottom: 1px solid #ddd; padding: 3pt 5pt; text-align: left; vertical-align: top; }
 th { background: #f6f6f6; font-weight: bold; border-top: 1.5px solid #333; border-bottom: 1.2px solid #333; }
+.table-block { break-inside: avoid; page-break-inside: avoid; margin: 10pt 0; }
+.table-block .caption { margin: 0 0 4pt 0; }
+.table-block table { margin: 0; }
 figure { margin: 12pt 0; text-align: center; break-inside: avoid; }
 figure img { max-width: 100%; max-height: 4.6in; height: auto; border: 1px solid #eee; }
 figcaption { font-size: 9pt; color: #333; margin-top: 4pt; text-align: left; font-style: italic; }
@@ -45,7 +48,31 @@ figcaption { font-size: 9pt; color: #333; margin-top: 4pt; text-align: left; fon
 
 
 STAT_SUBS = [
+    ("lnRR_paired", "lnRR<sub>paired</sub>"),
     ("lnVR_paired", "lnVR<sub>paired</sub>"),
+    ("SD_Δ,low", "SD<sub>Δ,low</sub>"),
+    ("mean_pre", "mean<sub>pre</sub>"),
+    ("<em>n</em>_valid", "<em>n</em><sub>valid</sub>"),
+    ("n_valid", "<em>n</em><sub>valid</sub>"),
+    ("<em>r</em>_emp", "<em>r</em><sub>emp</sub>"),
+    ("r_emp", "<em>r</em><sub>emp</sub>"),
+    ("<em>r</em>_i", "<em>r</em><sub>i</sub>"),
+    ("<em>v</em>_hi,a", "<em>v</em><sub>hi,a</sub>"),
+    ("<em>v</em>_hi,b", "<em>v</em><sub>hi,b</sub>"),
+    ("<em>v</em>_lo,a", "<em>v</em><sub>lo,a</sub>"),
+    ("<em>v</em>_lo,b", "<em>v</em><sub>lo,b</sub>"),
+    ("<em>v</em>_hi", "<em>v</em><sub>hi</sub>"),
+    ("<em>v</em>_lo", "<em>v</em><sub>lo</sub>"),
+    ("hi_a", "hi<sub>a</sub>"),
+    ("hi_b", "hi<sub>b</sub>"),
+    ("lo_a", "lo<sub>a</sub>"),
+    ("lo_b", "lo<sub>b</sub>"),
+    ("<em>c</em>_m", "<em>c</em><sub>m</sub>"),
+    ("<strong>A</strong>_j", "<strong>A</strong><sub>j</sub>"),
+    ("<strong>U</strong>_jᵀ", "<strong>U</strong><sub>j</sub><sup>T</sup>"),
+    ("<strong>U</strong>_j", "<strong>U</strong><sub>j</sub>"),
+    ("<strong>P</strong>_jj", "<strong>P</strong><sub>jj</sub>"),
+    ("⁺⁽⁻¹/²⁾", "<sup>+(−1/2)</sup>"),
     ("lnCVR_paired", "lnCVR<sub>paired</sub>"),
     ("lnVR_post", "lnVR<sub>post</sub>"),
     ("lnCVR_post", "lnCVR<sub>post</sub>"),
@@ -70,8 +97,8 @@ STAT_SUBS = [
     ("τ²_study", "τ²<sub>study</sub>"),
     ("τ²_within", "τ²<sub>within</sub>"),
     ("β_pre", "β<sub>pre</sub>"),
-    ("r_eff", "<em>r</em><sub>eff</sub>"),
     ("<em>r</em>_eff", "<em>r</em><sub>eff</sub>"),
+    ("r_eff", "<em>r</em><sub>eff</sub>"),
     ("<em>s</em>_Δ,1", "<em>s</em><sub>Δ,1</sub>"),
     ("<em>s</em>_Δ,2", "<em>s</em><sub>Δ,2</sub>"),
     ("<em>s</em>₁,post", "<em>s</em><sub>1,post</sub>"),
@@ -166,7 +193,12 @@ def md_to_html(md_text: str) -> str:
             for r in rows:
                 tbl.append("<tr>" + "".join(f"<td>{inline_fmt(c)}</td>" for c in r) + "</tr>")
             tbl.append("</tbody></table>")
-            out.append("".join(tbl))
+            tbl_html = "".join(tbl)
+            if out and out[-1].startswith('<p class="caption">'):
+                cap_html = out.pop()
+                out.append(f'<div class="table-block">{cap_html}{tbl_html}</div>')
+            else:
+                out.append(tbl_html)
             continue
 
         # Display equation (prefixed with "> ")
